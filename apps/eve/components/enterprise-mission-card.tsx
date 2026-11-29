@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { ownerReviewLink } from "@/lib/missioncontrol/owner-review-link";
-import { enterpriseInput, enterpriseResult, hasConsistentEnterpriseResult, proposeResponse, readResponse, submitResponse } from "@/lib/missioncontrol/contracts";
+import { enterpriseInput, enterpriseResult, hasConsistentEnterpriseResult, proposeResponse, readResponse, submitResponse, normalizeMissionControlModelInput } from "@/lib/missioncontrol/contracts";
 
 /** Only structured tool evidence is presented here; assistant narrative is never a status source. */
 export function EnterpriseMissionCard({ input, output, onRefresh }: { input: unknown; output: unknown; onRefresh?: (message: string) => void }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const parsed = enterpriseInput.safeParse(input);
+  const parsed = enterpriseInput.safeParse(normalizeMissionControlModelInput(input));
   if (!parsed.success || !output || typeof output !== "object") return null;
   const receipt = (output as { receipt?: { response?: unknown; observedAt?: number; projectId?: string } }).receipt;
   if (!receipt) return null;

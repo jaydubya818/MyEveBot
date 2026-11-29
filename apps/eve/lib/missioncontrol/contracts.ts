@@ -12,6 +12,14 @@ export const enterpriseInput = z.discriminatedUnion('operation', [
   z.object({operation:z.literal('enterprise.read'),proposalId:id,missionId:id,expectedPlanDigest:digest.nullable()}).strict(),
 ]);
 export type EnterpriseInput = z.infer<typeof enterpriseInput>;
+/** The SDK retains raw model arguments; execution and saved cards use the same nullable defaults. */
+export function normalizeMissionControlModelInput(value:unknown) {
+  if(!value || typeof value!=='object' || Array.isArray(value))return value;
+  const input=value as Record<string,unknown>;
+  if(input.operation==='enterprise.inspect')return {...input,intentKey:input.intentKey??null,proposalId:input.proposalId??null};
+  if(input.operation==='enterprise.read')return {...input,expectedPlanDigest:input.expectedPlanDigest??null};
+  return input;
+}
 const qualityGate=z.object({eligible:z.boolean(),reasons:z.array(text(500)).max(100),identity:z.record(z.string(),z.unknown()).nullable().optional()}).strict();
 const plan=z.object({id,revision:z.number().int().positive(),status:text(60),digest,
   milestones:z.array(z.object({id,title:text(500),dependsOn:z.array(id).max(100)}).strict()).max(100)}).strict();
