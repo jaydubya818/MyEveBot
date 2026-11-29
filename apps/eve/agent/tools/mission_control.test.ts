@@ -45,4 +45,25 @@ describe('MissionControl model schema', () => {
     expect(execute).toHaveBeenCalledWith(input,ctx);
     expect(definition.availableInSubagents).toBe(false);
   });
+  it.each([
+    [{operation:'enterprise.inspect',proposalId:'proposal'}, {operation:'enterprise.inspect',proposalId:'proposal',intentKey:null}],
+    [{operation:'enterprise.inspect',intentKey:'owner-read'}, {operation:'enterprise.inspect',intentKey:'owner-read',proposalId:null}],
+    [{operation:'enterprise.read',proposalId:'proposal',missionId:'mission'}, {operation:'enterprise.read',proposalId:'proposal',missionId:'mission',expectedPlanDigest:null}],
+  ])('accepts model omissions of nullable selectors and delegates a strict canonical request: %j', async (input, canonical) => {
+    expect((await schema.validate!(input)).success).toBe(true);
+    execute.mockResolvedValueOnce({executionAuthority:'NONE'});
+    const ctx={} as never;
+    await definition.execute(input as never,ctx);
+    expect(execute).toHaveBeenCalledWith(canonical,ctx);
+  });
+  it.each([
+    {operation:'enterprise.inspect',proposalId:'proposal',proposalDigest:digest},
+    {operation:'enterprise.read',proposalId:'proposal'},
+    {operation:'enterprise.read',proposalId:'proposal',missionId:'mission',expectedPlanDigest:''},
+    {operation:'enterprise.result',missionId:'mission'},
+  ])('does not normalize missing required identities or fields from another operation: %j', async input => {
+    expect((await schema.validate!(input)).success).toBe(false);
+    expect(() => definition.execute(input as never,{} as never)).toThrow();
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
