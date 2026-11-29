@@ -2,7 +2,7 @@ import { z } from 'zod';
 const APPLICATION = 'myeve-sofie-readiness-v1';
 export const text = (max: number) => z.string().min(1).max(max).refine(s => s === s.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s));
 export const id = text(200), digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
-const proposal = z.object({ title:text(160), objective:text(4000), workstreams:z.array(text(160)).min(2).max(12),
+export const proposal = z.object({ title:text(160), objective:text(4000), workstreams:z.array(text(160)).min(2).max(12),
   milestones:z.array(text(160)).min(1).max(20), stopCondition:text(500), budgetMicrousd:z.literal(0) }).strict();
 export const enterpriseInput = z.discriminatedUnion('operation', [
   z.object({operation:z.literal('enterprise.result'),missionId:id,expectedPlanDigest:digest}).strict(),

@@ -4312,8 +4312,8 @@
     },
     "agent/tools/mission_control.ts": {
       "classification": "ENFORCED",
-      "reason": "Thin ownerOnly tool delegates to executeEnterpriseTool; unavailable to subagents. Adapter enforces configured exact owner web session, current initiator, primary Agent, ActionGateway and both authority handles. Owner proposal authorization and Result acceptance stay in canonical MissionControl. Eight missioncontrol-consumer denial/signature tests and hosted 15-check consumer qualification cover this isolated draft/read boundary; no production activation. Owner-only, unavailable to subagents; strict installed preparation input delegates to the separately reviewed canonical gateway adapter. Owner approval remains in MissionControl; no tool can approve its own request.",
-      "sha256": "0c239cd8068b818c161aeb9a7be6475f858f8d3b3e1b2f8b881a7a272f6789b2"
+      "reason": "Thin ownerOnly tool delegates to executeEnterpriseTool; unavailable to subagents. Adapter enforces configured exact owner web session, current initiator, primary Agent, ActionGateway and both authority handles. Owner proposal authorization and Result acceptance stay in canonical MissionControl. Eight missioncontrol-consumer denial/signature tests and hosted 15-check consumer qualification cover this isolated draft/read boundary; no production activation. Owner-only, unavailable to subagents; strict installed preparation input delegates to the separately reviewed canonical gateway adapter. Owner approval remains in MissionControl; no tool can approve its own request. Independently reviewed provider-compatible flat object schema preserves the canonical strict union and existing call shape. Actual pinned-framework schema validation and execution reject invalid per-operation inputs; ownerOnly and subagent exclusion unchanged. No new execution or acceptance authority.",
+      "sha256": "94f29fc2c4ad836298c1066666bfabb0b091f6933a3c70e03a8e18ca06e95c8a"
     },
     "lib/missioncontrol/consumer.ts": {
       "classification": "ENFORCED",
@@ -4322,8 +4322,8 @@
     },
     "lib/missioncontrol/contracts.ts": {
       "classification": "NOT_APPLICABLE",
-      "reason": "Pure strict input/response schemas and shared Result integrity validation for isolated zero-budget drafts and exact recorded evidence; no IO. No owner identity, approval or execution grant input is accepted. Assertion WorkOrder and verification Attempt relationships are checked without requiring equality of legitimately distinct gate receipt IDs. Signed consumer and card regressions reject forged PASS, wrong Plan, foreign WorkOrder/Attempt bindings and stale observations; only authenticated fresh consumer reads establish current evidence.",
-      "sha256": "569dc832f79bfb159c7126c49924fb453ead2dffc5510a23ea4e6cb4214216ff"
+      "reason": "Pure strict input/response schemas and shared Result integrity validation for isolated zero-budget drafts and exact recorded evidence; no IO. No owner identity, approval or execution grant input is accepted. Assertion WorkOrder and verification Attempt relationships are checked without requiring equality of legitimately distinct gate receipt IDs. Signed consumer and card regressions reject forged PASS, wrong Plan, foreign WorkOrder/Attempt bindings and stale observations; only authenticated fresh consumer reads establish current evidence. Exports the unchanged zero-budget proposal validator for the provider object schema; no contract fields, constraints or wire behavior changed. Independent source review and provider-schema regression tests pass.",
+      "sha256": "743b34638e5b3981f03bcf9d0ae2e26eb161521bd46aba6b134089f1b65bf773"
     },
     "lib/missioncontrol/owner-review-link.ts": {
       "classification": "NOT_APPLICABLE",
