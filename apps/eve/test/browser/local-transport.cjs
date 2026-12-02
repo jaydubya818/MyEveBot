@@ -5,7 +5,7 @@ const configured = new URL(process.env.MYEVE_TEST_DATABASE_URL || '');
 if (!['localhost', '127.0.0.1'].includes(configured.hostname) || !configured.port || configured.pathname !== '/blocker_fixes') throw new Error('Use the isolated local blocker_fixes database.');
 const pool = new Pool({connectionString: configured.href, max:8});
 const originalFetch = globalThis.fetch;
-const fixtureOrigin = 'http://127.0.0.1:3074';
+const fixtureOrigin = 'http://127.0.0.1:' + Number(process.env.MYEVE_BROWSER_BLOB_PORT ?? 3074);
 const localAgent = new Agent();
 class LocalOnlyDispatcher extends Dispatcher {
   dispatch(options, handler) {

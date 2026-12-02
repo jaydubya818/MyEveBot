@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -9,7 +10,7 @@ import { ownerOnly } from "../lib/owner-gate";
 // `trash` is the trash folder, so one label tool covers organising, marking
 // read, and throwing mail away.
 
-export default defineTool({
+export default withSofieToolPolicy("label_email", defineTool({
   approval: ownerOnly,
   description: `Organise a conversation in ${agentName()}'s inbox by changing its labels. Labels are how this mailbox stores state: add "trash" to throw a thread away (removing it restores it), remove "unread" to mark it read, and add your own tags to group threads for later. Use plain kebab-case names.`,
   inputSchema: z.object({
@@ -28,4 +29,4 @@ export default defineTool({
   async execute({ threadId, add, remove }, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.label_email");
   },
-});
+}));

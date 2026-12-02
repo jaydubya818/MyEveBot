@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
@@ -12,7 +13,7 @@ import {
   startSkillEvalRun,
 } from "../../lib/skill-eval-runner";
 
-export default defineTool({
+export default withSofieToolPolicy("run_skill_evals", defineTool({
   description:
     "Start real routing evals for changed or explicitly named project skills and return the durable run record.",
   inputSchema: z.object({
@@ -39,4 +40,4 @@ export default defineTool({
     void result.completion;
     return { started: true, run: result.run };
   },
-});
+}));

@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
 
 
-export default defineTool({
+export default withSofieToolPolicy("unassign_skill", defineTool({
   description:
     "Remove a skill from one QA specialist. Existing sessions keep their current context; new sessions use the updated assignment.",
   inputSchema: z.object({
@@ -15,4 +16,4 @@ export default defineTool({
   async execute({ skillName, agentId }, ctx) {
     return denyUnqualifiedExecutor(ctx, "tool.unassign_skill");
   },
-});
+}));

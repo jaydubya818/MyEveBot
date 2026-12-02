@@ -26,9 +26,9 @@ vi.mock("../../agent/lib/action-context.ts", () => ({ ownerChatRun: async () => 
 vi.mock("../execution-auth.ts", () => ({ executionIdentityFromAuth: () => null }));
 
 import { JevDecisionProvider } from "../decision-intelligence/jev-provider.ts";
-import ledger from "../../agent/hooks/task-ledger.ts";
-import agentRuns from "../../agent/hooks/agent-runs.ts";
-import ownerChat from "../../agent/hooks/owner-chat-run.ts";
+import { lifecycle as ledger } from "../../agent/hooks/task-ledger.ts";
+import { lifecycle as agentRuns } from "../../agent/hooks/agent-runs.ts";
+import { onOwnerDelivery as ownerChat } from "../../agent/hooks/owner-chat-run.ts";
 
 const saved = { ...process.env };
 beforeEach(() => {
@@ -48,7 +48,7 @@ const ctx = { session: { id: "synthetic-qdev-session", auth: { current: {
 const evaluate = () => new JevDecisionProvider({ configured: () => true, model: () => ({} as never) }).evaluate(
   { state: {}, question: "q", definitions: {}, outcomes: ["a"] } as never, new AbortController().signal,
 );
-const event = (name: keyof NonNullable<typeof ledger.events>, data: unknown = {}) => (ledger.events![name] as any)({ data }, ctx);
+const event = (name: keyof NonNullable<typeof ledger>, data: unknown = {}) => (ledger[name] as any)({ data }, ctx);
 
 it("QDEV denies separately configured auxiliary evaluation before the provider", async () => {
   await expect(evaluate()).rejects.toThrow("PAID_PATH_DENIED:decision-intelligence-jev");
@@ -96,9 +96,9 @@ it("ordinary installations retain task accounting and auxiliary behavior", async
 
 const agentEvents = ["step.started", "step.completed", "turn.completed", "turn.failed", "turn.cancelled"] as const;
 const runAgentEvents = async () => {
-  for (const name of agentEvents) await (agentRuns.events![name] as any)({ data: { usage: { costUsd: 0.42 } } }, ctx);
+  for (const name of agentEvents) await (agentRuns[name] as any)({ data: { usage: { costUsd: 0.42 } } }, ctx);
 };
-const receiveMessage = () => (ownerChat.events!["message.received"] as any)({ data: { message: "Run approved qualification" } }, ctx);
+const receiveMessage = () => (ownerChat as any)({ data: { parts: [{kind: "text", text: "Run approved qualification"}] } }, ctx);
 
 it("QDEV agent-run lifecycle events never read or mutate the original agent_runs ledger", async () => {
   await runAgentEvents();
@@ -145,7 +145,7 @@ it("QDEV journey turn after a chat turn: the ledger is isolated again", async ()
 });
 it("QDEV message received as chat: the route is recorded with its turn and the owner chat run is bound as in an ordinary installation", async () => {
   probe.messageRoute = "CHAT";
-  await (ownerChat.events!["message.received"] as any)({ data: { message: "hello - what model is this?", turnId: "turn-7" } }, ctx);
+  await (ownerChat as any)({ data: { parts: [{kind:"text", text:"hello - what model is this?"}], turnId: "turn-7" } }, ctx);
   expect(probe.recorded).toEqual({ route: "CHAT", fingerprint: "fp", turnId: "turn-7" });
   expect(probe.routed).toEqual(["hello - what model is this?"]);
   expect(probe.agentLookups).toBe(1); expect(probe.ownerRecoveries).toBe(1);
@@ -153,13 +153,13 @@ it("QDEV message received as chat: the route is recorded with its turn and the o
 it("QDEV message received as a journey message: the route is recorded and no legacy agent or owner chat run is touched", async () => {
   probe.recorded = { route: "CHAT", fingerprint: "old" };                       // a previous chat turn
   probe.messageRoute = "JOURNEY";
-  await (ownerChat.events!["message.received"] as any)({ data: { message: "Build me a React dashboard", turnId: "turn-8" } }, ctx);
+  await (ownerChat as any)({ data: { parts: [{kind:"text", text:"Build me a React dashboard"}], turnId: "turn-8" } }, ctx);
   expect(probe.recorded).toEqual({ route: "JOURNEY", fingerprint: "fp", turnId: "turn-8" });
   expect(probe.agentLookups).toBe(0); expect(probe.ownerRecoveries).toBe(0); expect(probe.queries).toEqual([]);
 });
 it("QDEV message with a file attachment is routed as a non-text message", async () => {
   probe.messageRoute = "CHAT";
-  await (ownerChat.events!["message.received"] as any)({ data: { message: "build a habit tracker", parts: [{ type: "file" }], turnId: "turn-9" } }, ctx);
+  await (ownerChat as any)({ data: { parts: [{kind:"text",text:"build a habit tracker"}, { kind: "file" }], turnId: "turn-9" } }, ctx);
   expect(probe.routed).toEqual([undefined]);
 });
 it("QDEV message in an unconfigured installation is recorded as JOURNEY by the real host admission (fail closed)", async () => {

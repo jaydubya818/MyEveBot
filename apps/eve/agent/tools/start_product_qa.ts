@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -5,7 +6,7 @@ import { createProductQaTask, taskOwnerFromAuth } from "../../lib/task-runs.ts";
 import { agentName } from "../lib/owner.ts";
 import { agentForSession } from "../lib/session-settings.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("start_product_qa", defineTool({
   description:
     `Start ${agentName()}'s fixed three-specialist product QA pilot with Balanced guardrails. Use only for the local plus isolated-preview critical-path self-test. Pass the current webThreadId from client context so progress appears in this chat.`,
   inputSchema: z.object({
@@ -29,4 +30,4 @@ export default defineTool({
       goalTaskId: input.goalTaskId,
     });
   },
-});
+}));

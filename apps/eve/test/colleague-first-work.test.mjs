@@ -23,13 +23,13 @@ test("general work contracts preserve lineage, budgets, evidence, and owner revi
 test("computer takeover pauses tool access and exposes explicit recovery", async () => {
   const [sessions, policy, controls, instructions] = await Promise.all([
     readFile(new URL("lib/computer-sessions.ts", root), "utf8"),
-    readFile(new URL("agent/tools/persistent-agent-policy.ts", root), "utf8"),
+    readFile(new URL("agent/lib/browser-action.ts", root), "utf8"),
     readFile(new URL("components/computer-sessions-panel.tsx", root), "utf8"),
     readFile(new URL("agent/instructions/computer-runtime.ts", root), "utf8"),
   ]);
   assert.match(sessions, /status IN \('ready','running'\)/);
   assert.doesNotMatch(sessions, /status IN \('ready','running','paused'\) AND expires_at/);
-  assert.match(policy, /starts automatically on the first URL-based call/);
+  assert.match(policy, /if \(domains.length > 0\) await provisionComputerSession/);
   assert.match(controls, />Take Over</);
   assert.match(controls, />Resume Agent</);
   assert.match(sessions, /r\.title AS run_title/);

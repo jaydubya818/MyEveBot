@@ -65,7 +65,6 @@ export const vercelTemplateProvider: ComputerTemplateProvider = {
     if (base.exitCode !== 0) throw new Error("Computer base runtime setup failed");
     // Use Eve's versioned installer, which supports both apt and dnf images.
     await installAgentBrowser({
-      id: preparationResourceName(row),
       async run({ command, abortSignal }) {
         const result = await sandbox.runCommand({ cmd: "bash", args: ["-lc", command], signal: abortSignal ?? signal });
         const [stdout, stderr] = await Promise.all([result.stdout(), result.stderr()]);

@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import {
   knowledgeActor,
 } from "../lib/knowledge-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("record_observation", defineTool({
   description:
     "Record an observation. For a conditional Routine, supply routineCondition and bounded evidenceReferences to retain its check in Run history. A check cannot authorize a consequential effect.",
   inputSchema: z.object({
@@ -58,4 +59,4 @@ export default defineTool({
       });
     });
   },
-});
+}));

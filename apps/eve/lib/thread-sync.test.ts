@@ -1,6 +1,6 @@
 import { bindOwnerBrowserStorage } from "./owner-browser-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "./eve-chat-history";
 
 import {
   LOCAL_CHAT_SAVED_EVENT,
@@ -46,7 +46,7 @@ function received(
     | { type: "text"; text: string }
     | { type: "file"; filename: string; mediaType: string; size?: number }
   )[],
-): HandleMessageStreamEvent {
+): SavedChatEvent {
   return {
     type: "message.received",
     data: {
@@ -57,7 +57,7 @@ function received(
       sequence: 1,
       turnId: "turn-1",
     },
-  } as HandleMessageStreamEvent;
+  } as SavedChatEvent;
 }
 
 function pendingText(text = "Keep this message"): PendingUserMessage {
@@ -307,7 +307,7 @@ describe("pending user message persistence", () => {
     expect(
       reconcilePendingMessage(
         pending,
-        { type: "turn.started", data: { turnId: "turn-old" } } as HandleMessageStreamEvent,
+        { type: "turn.started", data: { turnId: "turn-old" } } as SavedChatEvent,
       ),
     ).toBe(pending);
   });

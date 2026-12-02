@@ -23,7 +23,7 @@ function resultUsage(result: Parameters<NonNullable<EvalReporter["onEvalComplete
   let outputTokens = 0;
   let costUsd = 0;
   for (const event of result.result.events) {
-    if (event.type !== "step.completed") continue;
+    if (event.type !== "usage.recorded") continue;
     inputTokens += event.data.usage?.inputTokens ?? 0;
     outputTokens += event.data.usage?.outputTokens ?? 0;
     costUsd += event.data.usage?.costUsd ?? 0;

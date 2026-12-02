@@ -1,7 +1,7 @@
 // Staging and preparation for files handed to the voice orb. Every image ends
 // up in two forms: a small JPEG "glance copy" the voice model can look at over
 // the data channel, and the untouched original that goes to the real agent.
-import type { UserContent } from "ai";
+import type { MessageContent } from "eve/client";
 
 /** Matches the chat composer's per-file cap. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -89,7 +89,7 @@ export async function stageAttachments(
 }
 
 /** The exact part shape the chat composer sends (see app/chat.tsx). */
-export function toUserContent(text: string, attachments: readonly VoiceAttachment[]): UserContent {
+export function toUserContent(text: string, attachments: readonly VoiceAttachment[]): MessageContent {
   return [
     ...(text.length > 0 ? [{ type: "text" as const, text }] : []),
     ...attachments.map((attachment) => ({

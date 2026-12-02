@@ -16,10 +16,11 @@ vi.mock("ai", async importOriginal => {
 import { routeAuth } from "eve/channels/auth";
 import { eveAuth } from "../../agent/channels/eve.ts";
 import { POST as login } from "../../app/api/auth/login/route.ts";
-import instructions from "../../agent/instructions/persistent-agent.ts";
-import contextHook from "../../agent/hooks/engineering-work-context.ts";
-import agentDefinition from "../../agent/agent.ts";
-import toolDefinition from "../../agent/tools/engineering_direct.ts";
+import { resolveForSession as instructions } from "../../agent/instructions/persistent-agent.ts";
+import { lifecycle as contextHook } from "../../agent/hooks/engineering-work-context.ts";
+import { resolveSofieModel } from "../../agent/agent.ts";
+import { emptySessionView } from "eve/events";
+import { resolveForSession as toolDefinition } from "../../agent/tools/engineering_direct.ts";
 import { loadMigrations, runMigrations } from "../../scripts/migration-runner.ts";
 import { WorkStore } from "./store.ts";
 import { runtimeSchema } from "./runtime.ts";
@@ -79,15 +80,14 @@ async function assembled(workId: string, productive = true) {
   const principal = await routeAuth(request, eveAuth);
   expect(principal).not.toBeInstanceOf(Response);
   const ctx: any = { session: { id: sessionId, turn: { id: turnId }, auth: { current: principal, initiator: principal } },
-    callId: randomUUID(), channel: { kind: "http" }, conversation: { mode: "conversation" }, messages: [] };
-  const instruction: any = await instructions.events["turn.started"]!({ data: { turnId } }, ctx);
-  const markdown = instruction.markdown;
+    callId: randomUUID(), channel: { kind: "channel:eve" }, conversation: { mode: "conversation" }, view: emptySessionView(), turn: { id: turnId }, messages: async () => [] };
+  const instruction: any = await instructions(ctx);
+  const markdown = instruction.content;
   expect(markdown).toContain("expectedWorkVersion");
   expect(markdown).toContain("expectedWorkGeneration");
-  await contextHook.events!["step.started"]!({ data: { turnId } } as never, ctx);
-  const tool: any = await toolDefinition.events["step.started"]!({}, ctx);
-  const definition: any = agentDefinition;
-  const selected = await definition.model.events["step.started"]({ data: { turnId, stepIndex: 0 } }, ctx);
+  await contextHook["step.started"]!({ data: { turnId } } as never, ctx);
+  const tool: any = await toolDefinition(ctx);
+  const selected = await resolveSofieModel(ctx);
   const options: any = { prompt: [{ role: "system", content: markdown },
     { role: "user", content: [{ type: "text", text: productive ? "Propose admission using only current supplied Work metadata." : "Explain current Work, read-only." }] }],
     tools: [{ type: "function", name: "engineering_direct", inputSchema: tool.inputSchema }] };
@@ -101,7 +101,9 @@ async function propose(a: Awaited<ReturnType<typeof assembled>>) {
   const before = captured.length;
   const result = await a.model.doGenerate(a.options);
   expect(captured.length - before).toBe(1); // no inspect/version-discovery call
-  const parsed = nativeDevelopmentToolSchema.parse(JSON.parse(result.content[0].input));
+  const action = result.content.find(part => part.type === "tool-call");
+  if (!action) throw new Error("Expected tool call");
+  const parsed = nativeDevelopmentToolSchema.parse(JSON.parse(action.input));
   if (parsed.request.operation !== "admit") throw new Error("Expected admission proposal");
   return { request: parsed.request };
 }
@@ -248,15 +250,15 @@ describe.skipIf(!enabled)("authenticated production admission context with real 
     } }), eveAuth);
     expect(current).not.toBeInstanceOf(Response);
     a.ctx.session.auth.current = current;
-    const tool: any = await toolDefinition.events["step.started"]!({}, a.ctx);
+    const tool: any = await toolDefinition(a.ctx);
     await expect(tool.execute({ request: { operation: "open" } }, a.ctx)).rejects.toThrow(/writer session/);
     expect(await counts(work.id)).toEqual({ runs: 0, writers: 0 });
   });
 
   async function nextStep(a: Awaited<ReturnType<typeof assembled>>, step: number) {
     a.ctx.callId=randomUUID();
-    await contextHook.events!["step.started"]!({data:{turnId:a.ctx.session.turn.id}} as never,a.ctx);
-    const selected:any=await (agentDefinition as any).model.events["step.started"]({data:{turnId:a.ctx.session.turn.id,stepIndex:step}},a.ctx);
+    await contextHook["step.started"]!({data:{turnId:a.ctx.session.turn.id}} as never,a.ctx);
+    const selected = resolveSofieModel(a.ctx);
     const beforeModel=(await new EngineeringWorkerProjectionStore(store,agentId).get(a.ctx.session.auth.current.attributes.myeveEngineeringWorkId)).projection;
     const result=await selected.model.doGenerate(a.options);
     const supplied=payloadState(captured.at(-1));
@@ -270,7 +272,7 @@ describe.skipIf(!enabled)("authenticated production admission context with real 
       expect(supplied.executionController).toEqual(JSON.parse(JSON.stringify({...beforeModel.executionController,metrics:undefined})));
       expect(supplied.currentTruth).toEqual(currentTruthLines(beforeModel));
     }
-    const call=result.content.find((item:any)=>item.type==="tool-call");
+    const call=result.content.find(item=>item.type==="tool-call");
     if(!call)throw new Error("Expected a controlled productive proposal");
     const proposal=nativeDevelopmentToolSchema.parse(JSON.parse(call.input));
     a.ctx.callId=call.toolCallId;
@@ -400,8 +402,9 @@ describe.skipIf(!enabled)("authenticated production admission context with real 
     expect(Number(b.held)).toBe(112641); // untouched fresh final explanation slot
     const observer=await assembled(work.id,false);
     const explanation=await observer.model.doGenerate(observer.options);
-    expect(explanation.content[0].text).toContain(p.verification.candidateSha);
-    expect(explanation.content[0].text).toContain("PARTIAL, not Ready");
+    const text = explanation.content.find(part => part.type === "text")?.text;
+    expect(text).toContain(p.verification.candidateSha);
+    expect(text).toContain("PARTIAL, not Ready");
     const final=(await new EngineeringWorkerProjectionStore(store,agentId).get(work.id)).projection;
     expect(final.executionController?.phase).toBe("COMPLETE");
     expect(final.executionController?.metrics).toMatchObject({modelCalls:10,productiveCalls:9,coordinationCalls:1,noProgressCalls:0,verificationAttempts:2,repairAttempts:1,humanInterventions:0});

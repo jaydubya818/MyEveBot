@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { installedSkills } from "../installed-skills.ts";
 import { externalAlphaPrompt } from "./model.ts";
 import { EXTERNAL_ALPHA_INSTRUCTIONS, SKILL_CATALOG_HEADER, omitUnavailableSkillCatalog } from "./context.ts";
-import { optionalDeploymentInstructions } from "../../agent/lib/optional-deployment-instructions.ts";
+import { resolveOptionalDeploymentInstructions } from "../../agent/lib/optional-deployment-instructions.ts";
 
 const catalog = SKILL_CATALOG_HEADER + "\n" + installedSkills.map(skill =>
   `- ${skill.name}: ${skill.description} (path: $HOME/.agents/skills/${skill.name}/SKILL.md)`,
@@ -22,8 +22,8 @@ afterEach(() => vi.unstubAllEnvs());
 it("pins the framework formatter version used by the compatibility adapter", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const lock = JSON.parse(readFileSync(new URL("../../../../package-lock.json", import.meta.url), "utf8"));
-  expect(pkg.dependencies.eve).toBe("0.66.3");
-  expect(lock.packages["node_modules/eve"].version).toBe("0.66.3");
+  expect(pkg.dependencies.eve).toBe("1.0.0");
+  expect(lock.packages["apps/eve/node_modules/eve"].version).toBe("1.0.0");
 });
 
 it("fits a clean-owner first message without changing mandatory policy or owner text", () => {
@@ -67,11 +67,11 @@ it("keeps disabled Work tools unavailable even in a resumed selected-Work conver
 });
 
 it("defers optional deployment instructions only for external alpha", async () => {
-  const definition = optionalDeploymentInstructions({ markdown: "Optional computer procedure" });
+  const definition = resolveOptionalDeploymentInstructions({ content: "Optional computer procedure" });
   vi.stubEnv("EVE_PROJECT_NAME", "myeve-alpha-tester-1");
-  expect(await definition.events["turn.started"]!({} as never, {} as never)).toBeNull();
+  expect(await definition()).toBeNull();
   vi.stubEnv("EVE_PROJECT_NAME", "ordinary-deployment");
-  expect(await definition.events["turn.started"]!({} as never, {} as never)).toEqual(expect.objectContaining({ markdown: "Optional computer procedure" }));
+  expect(await definition()).toEqual(expect.objectContaining({ content: "Optional computer procedure" }));
 });
 
 it.each(["What changed?","What did you change?","Is anything else needed?","Can you explain the result?","Thanks — anything else to review?"])("bounds verbose Work history for natural follow-up %s without discarding policy",followup=>{

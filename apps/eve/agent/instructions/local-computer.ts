@@ -1,10 +1,10 @@
+import type { DynamicContext } from "eve/tools";
 import { omitDeploymentInstructions } from "../../lib/private-owner-boundary.ts";
 import { defineDynamic, defineInstructions } from "eve/instructions";
 import { localPairing } from "../../lib/local-computer-store.ts";
 import { ownerName } from "../lib/owner.ts";
 
-export default defineDynamic({events:{
-  "turn.started":(_event,ctx)=>omitDeploymentInstructions(ctx)?null:defineInstructions({content:`
+export const resolveForSession = (ctx: DynamicContext) => omitDeploymentInstructions(ctx)?null:defineInstructions({content:`
 # ${ownerName()}'s local Mac
 
 ${localPairing()
@@ -20,5 +20,6 @@ ${localPairing()
 - queued or running means work is pending: poll status with job_id set to the returned jobId. Never resubmit the action to check progress. unknown means the action may have executed: inspect before retrying. completed means the operation returned, not that an entire task succeeded; verify the output.
 - Desktop coordinates use main-display screen points. Inspect screenshots before acting. Desktop work requires an unlocked Mac and Accessibility permission; screenshots also require Screen Recording permission. Read the returned permission status and report the specific missing permission.
 - The legacy local-computer MCP connection and autonomous vision loop remain disabled. Use the paired companion tool, not those legacy paths. Never substitute the cloud desktop for the real Mac.
-`.trim()}),
-}});
+`.trim()});
+
+export default defineDynamic(resolveForSession);

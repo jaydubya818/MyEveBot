@@ -1,9 +1,10 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { provisionComputerSession } from "../lib/computer-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("start_computer_session", defineTool({
   description: "Start the current Agent's isolated, ephemeral computer session before browser, file, or terminal work. Reuses the active session when one already exists.",
   inputSchema: z.object({
     goalId: z.string().startsWith("goal_").optional(),
@@ -28,4 +29,4 @@ export default defineTool({
   toModelOutput(output) {
     return { type: "json", value: { id: output.id, status: output.status, expiresAt: output.expiresAt, limits: output.resourceLimits } };
   },
-});
+}));

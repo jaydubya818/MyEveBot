@@ -27,7 +27,7 @@ import {ensureConfiguredLocalApps,closeLocalAppsBootstrap} from '../myapps/local
 import {handleInstalledApps,consumeInstalledAppResponse} from '../myapps/hosting.ts';
 import {digest as appDigest} from '../../../../packages/myapps/src/alpha-tasks/contracts.ts';
 import {createWebSessionToken,WEB_SESSION_COOKIE} from '../web-auth.ts';
-import installedApps from '../../agent/tools/installed_apps.ts';
+import { resolveForSession as installedApps } from '../../agent/tools/installed_apps.ts';
 // Public inert app source, executed only in the existing network-denied local Docker adapter.
 // @ts-ignore Existing public Node fixture.
 import {fixture as appProfileFixture} from '../../../../packages/myapps/test/alpha-tasks/fixtures.mjs';
@@ -255,7 +255,7 @@ describe.skipIf(!enabled)('registered local owner signed-Result MyApps journey (
     const caller={principalId:env.owner,principalType:'user',attributes:{owner:'true',myeveAgentId:'fixture-agent',webThreadId:threadId}};
     const ctx:any={session:{id:randomUUID(),auth:{current:caller,initiator:caller},parent:null}};
     // Real authored eve resolver/execute callbacks and persistent agent queries; no model call.
-    const discover=()=>installedApps.events['step.started']!({} as never,ctx) as Promise<any>;
+    const discover=()=>installedApps(ctx) as Promise<any>;
     const tool=await discover();expect(tool).toBeTruthy();expect(tool.availableInSubagents).toBe(false);
     const args=(operation:string,input:unknown={})=>({profile:'alpha-tasks',operation,appId,version:1,digest:prepared.packageDigest,input,requestId:randomUUID()});
     expect(tool.inputSchema.safeParse(args('decideInstall')).success).toBe(false);
@@ -270,7 +270,7 @@ describe.skipIf(!enabled)('registered local owner signed-Result MyApps journey (
     expect(await discover()).toBeNull();await expect(tool.execute(args('list'),ctx)).rejects.toThrow();
     await env.pool.query("UPDATE agents SET is_primary=true WHERE owner_id=$1",[env.owner]);
     const foreignCtx={session:{...ctx.session,auth:{current:{...caller,principalId:'foreign'},initiator:{...caller,principalId:'foreign'}}}};
-    expect(await installedApps.events['step.started']!({} as never,foreignCtx as any)).toBeNull();
+    expect(await installedApps(foreignCtx as any)).toBeNull();
 
     // Cold OS process: no prior singleton, manual binding, factoryConfig spy or synthetic authentication bypass.
     const {stdout}=await run(process.execPath,['--import','tsx','--input-type=module','-e',`

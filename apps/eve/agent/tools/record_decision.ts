@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import {
   knowledgeActor,
 } from "../lib/knowledge-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("record_decision", defineTool({
   description:
     "Record an explicit durable decision with rationale, alternatives, a reopen condition, and current-conversation provenance. Never silently reverse an earlier decision; supersede it.",
   inputSchema: z.object({
@@ -37,4 +38,4 @@ export default defineTool({
       });
     });
   },
-});
+}));

@@ -10,6 +10,7 @@
  * repository, deployment or spend.
  * Run: MYEVE_ISOLATED_COHORT_TEST_DATABASE=postgres://postgres@127.0.0.1:PORT/postgres node --import tsx --test apps/eve/test/private-beta-owner-journey.integration.mjs */
 import test from 'node:test';
+import {emptySessionView} from 'eve/events';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -237,11 +238,11 @@ try{
     if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'){forbiddenEgress++;throw Error('UNEXPECTED_PROVIDER_EGRESS');}return originalFetch(input,init);};
    await w.db.query(JOURNAL_SCHEMA);
    const r=runtime(w,hn);
-   const [{default:agent},{default:toolDefinition}]=await Promise.all([import('../agent/agent.ts'),import('../agent/tools/qualification_journey.ts')]);
+   const [{resolveSofieModel},{resolveQualificationJourney}]=await Promise.all([import('../agent/agent.ts'),import('../agent/tools/qualification_journey.ts')]);
    registerQualificationHost(r.host);
    const principal=principalFor(w.owner);
-   const context={session:{id:randomUUID(),auth:{current:principal,initiator:principal}},messages:[]};
-   const selected=await agent.model.events['step.started']({},context);
+   const context={session:{id:randomUUID(),turn:{id:randomUUID()},auth:{current:principal,initiator:principal}},view:emptySessionView(),turn:{id:randomUUID()},messages:async()=>[]};
+   const selected=resolveSofieModel(context);
    const user={role:'user',content:[{type:'text',text:REQUEST}]};
    // Turn 1: a proposal only. Nothing is reserved, derived ports are not built, nothing is dispatched.
    const proposal=await selected.model.doGenerate({prompt:[user],tools:TOOLS});
@@ -255,7 +256,7 @@ try{
    assert.equal(requested.finishReason.unified,'tool-calls');
    const call=requested.content.find(p=>p.type==='tool-call');
    assert.deepEqual(JSON.parse(call.input),{request:REQUEST,planSha256:w.derived.planSha256});
-   const tool=await toolDefinition.events['step.started']({},context);assert.ok(tool);
+   const tool=await resolveQualificationJourney(context);assert.ok(tool);
    const out=await tool.execute(JSON.parse(call.input),context);
    assert.equal(out.status,'COMPLETED_UNCLAIMED',JSON.stringify(out));assert.equal(out.assurance,'PRIVATE_BETA_LOCAL');assert.equal(out.authority,'NONE');assert.equal(out.stages.length,4);
    // The derived bundle carried the confirmed request into the ports; Sofie planned from exactly that text.
@@ -279,7 +280,7 @@ try{
    // A tester (non-owner) principal never receives the tool or a model.
    const tester=principalFor(randomUUID(),{owner:'false'});
    assert.equal(qdevRequestOwner({auth:{current:tester,initiator:tester}}),null);
-   assert.equal(await toolDefinition.events['step.started']({},{session:{id:randomUUID(),auth:{current:tester,initiator:tester}},messages:[]}),null);
+   assert.equal(await resolveQualificationJourney({...context,session:{id:randomUUID(),auth:{current:tester,initiator:tester}}}),null);
   }finally{
    globalThis.fetch=originalFetch;if(previousFlag===undefined)delete process.env.MYEVE_QDEV_ENABLED;else process.env.MYEVE_QDEV_ENABLED=previousFlag;
    await hn.stop();

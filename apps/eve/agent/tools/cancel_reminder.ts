@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { cancelReminder } from "../lib/reminders-db";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("cancel_reminder", defineTool({
   approval: ownerOnly,
   description:
     "Cancel an active reminder or recurring scheduled task by id (find it with list_reminders). Cancelling a recurring task stops all future runs.",
@@ -18,4 +19,4 @@ export default defineTool({
     }
     return { id: cancelled.id, prompt: cancelled.prompt, cancelled: true };
   },
-});
+}));

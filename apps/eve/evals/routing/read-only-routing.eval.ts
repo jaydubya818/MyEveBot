@@ -37,7 +37,7 @@ export default cases.map((evalCase) =>
       t.succeeded();
       t.calledTool(evalCase.target);
       for (const tool of evalCase.destructive) t.notCalledTool(tool);
-      t.noFailedActions();
+      t.noFailedCalls();
     },
   }),
 );

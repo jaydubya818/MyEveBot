@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -53,7 +54,7 @@ const schema = z.object({
   reason: z.string().min(1).max(1_000).optional(),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("manage_goal_task", defineTool({
   description:
     "Create, edit, transition, or delete a goal task. Required capabilities and dependencies block execution until they are ready. Use transition completed only after the task outcome is actually achieved.",
   inputSchema: schema,
@@ -108,4 +109,4 @@ export default defineTool({
       return { ok: true };
     });
   },
-});
+}));

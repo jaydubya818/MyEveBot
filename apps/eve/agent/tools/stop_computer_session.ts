@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { getComputerSession, getComputerSessionForRuntime } from "../../lib/computer-sessions.ts";
@@ -7,7 +8,7 @@ import { ActionGateway, consumeActionAuthority } from "../../lib/action-gateway.
 import { ComputerResourceStore, computerResourceEnvironment, resourceBinding } from "../../lib/computer-resource-store.ts";
 import { retireUnusedComputerTemplate } from "../../lib/computer-resource-recovery.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("stop_computer_session", defineTool({
   description: "Stop the current Agent computer using its existing capability and exact-action policy. Unavailable during owner control.",
   inputSchema: z.object({}),
   async execute(_input, ctx) {
@@ -34,4 +35,4 @@ export default defineTool({
     return {session,browserClosed:true};
   },
   toModelOutput(output) {return {type:"json",value:{id:output.session.id,status:output.session.status,browserClosed:output.browserClosed}};},
-});
+}));

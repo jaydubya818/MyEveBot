@@ -6,7 +6,7 @@ import type {
   SlackInboundMessageContext,
   SlackMessage,
 } from "eve/channels/slack";
-import { slackChannel } from "eve/channels/slack";
+import { defineSlackRenderer, slackChannel } from "eve/channels/slack";
 
 import { rememberOwnerSlackChannel } from "../lib/delivery";
 import { isOwnerSlackUser, ownerSlackUserId, slackConnectClientId } from "../lib/slack";
@@ -185,7 +185,7 @@ const unqualifiedChannel = () => slackChannel({
     if (!admitted) return null;
 
     if (commandText(message.text) === RESET_COMMAND) {
-      await ctx.reset({ reason: "Slack user requested /new" });
+      await ctx.end({ reason: "Slack user requested /new" });
       await ctx.thread.post("Started a fresh conversation.");
       // Returning null consumes the command instead of delivering it as the
       // first turn of the fresh session.
@@ -217,29 +217,24 @@ const unqualifiedChannel = () => slackChannel({
     await handleReaction(ctx, event);
   },
 
-  events: {
-    // A sign-in challenge is a credential: whoever completes it binds their
-    // identity to the session's connection. Deliver it to the person who
-    // triggered it, never into the shared channel.
-    //
-    // Proactive turns (a fired reminder, a webhook) carry app or webhook auth,
-    // so they have no triggering Slack user. Those run on the owner's behalf,
-    // so the challenge goes to the owner — otherwise the sign-in link is lost
-    // and the turn parks forever with nobody told why.
-    async "authorization.required"(eventData, channel) {
-      const userId = channel.state.triggeringUserId ?? ownerSlackUserId();
-      const url = eventData.authorization?.url;
-      if (userId === null || userId === undefined || url === undefined) {
-        // Nowhere private to send a credential. Worth a log: the turn is about
-        // to stall on an authorization nobody can complete.
-        console.error(
-          "Slack authorization challenge undeliverable: no triggering user and no SLACK_OWNER_USER_ID.",
-        );
-        return;
-      }
-      await channel.postDirectMessage(userId, `Sign in to continue: ${url}`);
+  renderers: [defineSlackRenderer({
+    events: {
+      async "interaction.opened"(event, ctx, next) {
+        const { request, audience } = event.data;
+        if (request.kind !== "sign-in") return next();
+        if (request.signIn?.waitsOn) return;
+        const principal = request.signIn?.principal;
+        const principalId = audience?.principalIds.length === 1 ? audience.principalIds[0] : principal?.id;
+        const recipient = principalId
+          ? ctx.channel.state.slackUsersByPrincipal?.[principalId]
+          : principal?.type === "app" ? ownerSlackUserId() : undefined;
+        const url = request.signIn?.url ?? request.link?.url;
+        if (recipient && url && "postDirectMessage" in ctx.channel) {
+          await ctx.channel.postDirectMessage(recipient, `Sign in to continue: ${url}`);
+        }
+      },
     },
-  },
+  })],
 });
 
 export default blockedChannel("/eve/v1/slack");

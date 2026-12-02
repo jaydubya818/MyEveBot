@@ -1,4 +1,4 @@
-import { defineHook } from "eve/hooks";
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 import { executionIdentityFromAuth,resolveExecution } from "../../lib/execution-auth.ts";
 import { ROUTINE_READ_TOOLS } from "../../lib/routine-review.ts";
 import { db } from "../lib/receipts-db.ts";
@@ -7,7 +7,7 @@ import { effectiveCapability,getAgent } from "../../lib/agents.ts";
 
 // Defense in depth only. Event observation is not a provider-call authorization
 // boundary; routine activation remains blocked until executor checks are wired.
-export default defineHook({events:{
+export const lifecycle = {
   async "turn.started"(_event,ctx) {
     const identity=executionIdentityFromAuth(ctx.session.auth);if(!identity)return;
     const claim=await resolveExecution(identity);
@@ -43,4 +43,6 @@ export default defineHook({events:{
       }
     }
   },
-}});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

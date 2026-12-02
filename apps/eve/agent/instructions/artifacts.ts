@@ -10,13 +10,11 @@ function configured(): boolean {
   return database && blob;
 }
 
-export default defineDynamic({
-  events: {
-    "turn.started": async (_event, ctx) => {
-      if(omitDeploymentInstructions(ctx))return null;
-      if (!configured()) return null;
-      return defineInstructions({
-        markdown: `
+export default defineDynamic(async (ctx) => {
+  if(omitDeploymentInstructions(ctx))return null;
+  if (!configured()) return null;
+  return defineInstructions({
+    content: `
 # Artifacts workspace
 
 The web app has a durable Artifacts workspace for Markdown, HTML, PDF, CSV/XLSX,
@@ -26,15 +24,13 @@ revise an existing artifact, use artifact_update so the previous revision stays
 available. Do not call share_file for these workspace documents.
 
 - Save a finished artifact automatically; the owner should not have to ask for
-  persistence separately.
+persistence separately.
 - Link the returned openUrl so the artifact opens in the shared workspace panel.
 - Markdown and HTML are directly editable by the owner. For PDF, spreadsheets,
-  and presentations, respond to comments or requested tweaks by creating a new
-  native revision.
+and presentations, respond to comments or requested tweaks by creating a new
+native revision.
 - Only create a public artifact_share when the owner asks to share externally.
-  A normal artifact is workspace-only.
-        `.trim(),
-      });
-    },
-  },
+A normal artifact is workspace-only.
+    `.trim(),
+  });
 });

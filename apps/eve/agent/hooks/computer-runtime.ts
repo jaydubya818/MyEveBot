@@ -1,4 +1,4 @@
-import { defineHook } from "eve/hooks";
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 
 import { recordComputerActionRequested, recordComputerActionResult } from "../../lib/computer-sessions.ts";
 import { agentForSession } from "../lib/session-settings.ts";
@@ -7,8 +7,7 @@ function ownerId(ctx: { session: { auth: { current: { principalId?: string } | n
   return ctx.session.auth.current?.principalId?.trim() || null;
 }
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "actions.requested"(event, ctx) {
       const owner = ownerId(ctx);
       if (!owner) return;
@@ -18,7 +17,7 @@ export default defineHook({
         if (action.kind !== "tool-call") continue;
         await recordComputerActionRequested({
           ownerId: owner, agentId: agent.id, runtimeSessionId: ctx.session.id, callId: action.callId,
-          toolName: action.toolName, toolInput: action.input,
+          toolName: action.toolName, toolInput: action.input && typeof action.input === "object" && !Array.isArray(action.input) ? action.input as Record<string, unknown> : {},
         });
       }
     },
@@ -30,9 +29,10 @@ export default defineHook({
       if (!agent) return;
       await recordComputerActionResult({
         ownerId: owner, agentId: agent.id, runtimeSessionId: ctx.session.id, callId: result.callId,
-        toolName: result.toolName, status: event.data.status, output: result.output,
+        toolName: result.toolName, status: event.data.status === "denied" ? "rejected" : event.data.status === "cancelled" ? "failed" : event.data.status, output: result.output,
         errorCode: event.data.error?.code, errorMessage: event.data.error?.message,
       });
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

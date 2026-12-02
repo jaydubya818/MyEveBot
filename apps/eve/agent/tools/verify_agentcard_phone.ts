@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { Schema } from "effect";
 import { defineTool } from "eve/tools";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -20,7 +21,7 @@ const Input = Schema.Struct({
   ),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("verify_agentcard_phone", defineTool({
   approval: ownerOnly,
   description:
     "Verify the connected owner's Agentcard phone code. If a phone_number was supplied when the code was sent, pass the exact same number here. On invalid_code, let the owner retry; on expired/no_code, start again. Never save the code.",
@@ -28,4 +29,4 @@ export default defineTool({
   async execute({ code, phone_number }, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.verify_agentcard_phone");
   },
-});
+}));

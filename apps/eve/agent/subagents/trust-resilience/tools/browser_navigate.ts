@@ -1,4 +1,4 @@
-import { navigate } from "@agent-browser/eve/tools";
+import { browserDefinitions } from "../../../lib/browser-definitions.ts";
 import { qaBrowserTool } from "../../../lib/qa-browser-tool.ts";
 
-export default qaBrowserTool(navigate, "Trust & Resilience");
+export default qaBrowserTool(browserDefinitions.navigate, "Trust & Resilience");

@@ -9,9 +9,9 @@ vi.mock('../lib/engineering-knowledge-binding.ts',()=>({assertEngineeringKnowled
 vi.mock('../lib/session-settings.ts',()=>({resolveSessionAgent:async()=>({id:'sofie',isPrimary:true})}));
 vi.mock('../lib/action-context.ts',()=>({toolActionRequest:async()=>({})}));
 vi.mock('../../lib/action-gateway.ts',()=>({ActionGateway:class{execute=m.gateway},consumeActionAuthority:vi.fn(),consumeProviderAuthority:vi.fn()}));
-import definition from './engineering_factory.ts';
+import { resolveForSession as definition } from './engineering_factory.ts';
 const context=()=>({session:{id:'current',auth:{current:{principalId:'owner',principalType:'user',attributes:{owner:'true',myeveEngineeringWorkId:'11111111-1111-4111-8111-111111111111'}}}}});
-const discover=(ctx:any)=>definition.events['step.started']!({},ctx) as Promise<any>;
+const discover=(ctx:any)=>definition(ctx) as Promise<any>;
 beforeEach(()=>{vi.clearAllMocks();m.available=true;m.mode='LOCAL_FIXTURE';vi.stubEnv('MYEVE_ENGINEERING_MODE','dogfood');vi.stubEnv('MYEVE_FACTORY_CONFIG','/tmp/test-only-factory.json');vi.stubEnv('VERCEL_ENV','preview');});afterEach(()=>vi.unstubAllEnvs());
 it.each(['guest','delegated','parent','non-owner','agent'])('does not expose Factory execution to %s context',async kind=>{const ctx:any=context();if(kind==='guest')ctx.session.auth.current.attributes.role='guest';if(kind==='delegated')ctx.session.auth.current.attributes.myeveRoleId='role';if(kind==='parent')ctx.session.parent={};if(kind==='non-owner')ctx.session.auth.current.attributes.owner='false';if(kind==='agent')ctx.session.auth.current.principalType='agent';expect(await discover(ctx)).toBeNull();expect(m.gateway).not.toHaveBeenCalled();});
 it('rechecks capability availability at execution',async()=>{const ctx=context(),tool=await discover(ctx);m.available=false;await expect(tool.execute({},ctx)).rejects.toThrow(/unavailable/);expect(m.gateway).not.toHaveBeenCalled();});

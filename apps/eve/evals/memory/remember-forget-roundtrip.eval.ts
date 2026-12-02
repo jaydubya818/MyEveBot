@@ -34,7 +34,7 @@ export default defineEval({
         },
       });
       t.calledTool("forget");
-      t.noFailedActions();
+      t.noFailedCalls();
       t.succeeded();
     } finally {
       // Keep the real Supermemory account clean even if the model fails after

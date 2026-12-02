@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { ownerName } from "../lib/owner";
@@ -8,7 +9,7 @@ import { memoryAccessForTool, requestedMemoryScope } from "../lib/memory-tool-co
 import { memoryStore } from "../lib/memory-store.ts";
 import { ownerOnly } from "../lib/owner-gate.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("remember", defineTool({
   approval: ownerOnly,
   description: `Save one durable memory in an authorized owner, current Agent, current Goal, or current Task scope. Owner memory is not automatically shared with every Agent. Phrase it plainly, e.g. '${ownerName()} prefers metric units'. Never save secrets, passwords, tokens, payment details, or temporary run output.`,
   inputSchema: z.object({
@@ -63,4 +64,4 @@ export default defineTool({
       throw error;
     }
   },
-});
+}));

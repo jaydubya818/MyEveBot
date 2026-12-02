@@ -1,4 +1,4 @@
-import { defineHook } from "eve/hooks";
+import { defineSofieLifecycleHook } from "./eve-lifecycle.ts";
 
 import {
   SKILL_EVAL_MESSAGE_PREFIX,
@@ -35,8 +35,7 @@ function clearPendingTurn(sessionId: string, turnId: string): void {
 }
 
 export function createSkillTelemetryHook(agentId: SkillAgentId) {
-  return defineHook({
-    events: {
+  return defineSofieLifecycleHook({
       "message.received"(event, ctx) {
         if (event.data.message.startsWith(SKILL_EVAL_MESSAGE_PREFIX)) {
           excludedTurns.add(turnKey(ctx.session.id, event.data.turnId));
@@ -46,9 +45,10 @@ export function createSkillTelemetryHook(agentId: SkillAgentId) {
         if (excludedTurns.has(turnKey(ctx.session.id, event.data.turnId))) return;
         for (const action of event.data.actions) {
           const isSkillLoad =
-            action.kind === "load-skill" ||
+            action.kind === "skill-call" ||
             (action.kind === "tool-call" && action.toolName === "load_skill");
-          const name = action.input.skill;
+          const input = action.input as { skill?: string } | undefined;
+          const name = action.kind === "skill-call" ? input?.skill ?? action.toolName : input?.skill;
           if (!isSkillLoad || typeof name !== "string") continue;
           pendingSkillLoads.set(
             pendingKey(ctx.session.id, event.data.turnId, action.callId),
@@ -62,7 +62,7 @@ export function createSkillTelemetryHook(agentId: SkillAgentId) {
         const key = pendingKey(ctx.session.id, event.data.turnId, result.callId);
         const pending = pendingSkillLoads.get(key);
         pendingSkillLoads.delete(key);
-        const nativeName = result.kind === "load-skill-result" ? result.name : undefined;
+        const nativeName = result.kind === "skill-result" ? pending?.name ?? result.toolName : undefined;
         const skillName = nativeName ?? pending?.name;
         if (event.data.status !== "completed" || skillName === undefined) return;
         try {
@@ -137,6 +137,5 @@ export function createSkillTelemetryHook(agentId: SkillAgentId) {
           console.warn(`${agentId} skill cancellation telemetry could not be recorded.`, error);
         }
       },
-    },
   });
 }

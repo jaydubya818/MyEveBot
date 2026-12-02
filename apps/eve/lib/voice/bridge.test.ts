@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "../eve-chat-history.ts";
 import {
   NarrationGate,
   NARRATION_GAP_MS,
@@ -20,8 +20,8 @@ import {
   voiceThreadTitle,
 } from "./bridge";
 
-function ev(type: string, data: Record<string, unknown>): HandleMessageStreamEvent {
-  return { type, data } as unknown as HandleMessageStreamEvent;
+function ev(type: string, data: Record<string, unknown>): SavedChatEvent {
+  return { type, data } as unknown as SavedChatEvent;
 }
 
 const entries = (n: number) =>
@@ -93,7 +93,7 @@ describe("finalReply / dispatchOutcome", () => {
 });
 
 describe("matchInputResponses", () => {
-  const approval = { kind: "tool-approval" as const, requestId: "r1", prompt: "Approve?", options: [{ id: "approve", label: "Approve" }, { id: "deny", label: "Deny" }], action: { callId: "c", toolName: "pay", kind: "tool-call" as const, input: {} } };
+  const approval = { kind: "approval" as const, requestId: "r1", prompt: "Approve?", options: [{ id: "approve", label: "Approve" }, { id: "deny", label: "Deny" }], action: { callId: "c", toolName: "pay", kind: "tool-call" as const, input: {} } };
   it("maps spoken yes/no to approve/deny", () => {
     expect(matchInputResponses([approval], "yeah go ahead")).toEqual([{ requestId: "r1", optionId: "approve" }]);
     expect(matchInputResponses([approval], "no, cancel that")).toEqual([{ requestId: "r1", optionId: "deny" }]);
@@ -143,6 +143,18 @@ describe("synthetic events + filtering", () => {
       { role: "assistant", text: "hello!", at: 0 },
     ]);
   });
+  it("reopens a mixed legacy and Eve 1.0 voice transcript without internal prompts", () => {
+    const meta = { position: { line: 1, index: 0 } };
+    expect(transcriptFromEvents([
+      ev("message.received", { message: "previous voice message", turnId: "old" }),
+      ev("message.received", { message: "internal prompt", kind: "execution.background_task", turnId: "old" }),
+      { type: "delivery.consumed", data: { parts: [{ kind: "text", text: "new voice message" }] }, meta },
+      { type: "content.completed", data: { kind: "text", phase: "reply", value: "new reply" },
+        meta: { position: { line: 2, index: 0 } } },
+    ]).map(entry => [entry.role, entry.text])).toEqual([
+      ["user", "previous voice message"], ["user", "new voice message"], ["assistant", "new reply"],
+    ]);
+  });
 });
 
 describe("describeHandshakeFailure", () => {
@@ -180,6 +192,6 @@ describe("misc", () => {
     expect(typeof ctx.clientTime).toBe("string");
   });
   it("describeInputRequests reads prompts and options aloud", () => {
-    expect(describeInputRequests([{ kind: "tool-approval", requestId: "r", prompt: "Approve $20?", options: [{ id: "approve", label: "Approve" }, { id: "deny", label: "Deny" }], action: { callId: "c", toolName: "p", kind: "tool-call", input: {} } }])).toBe("Approve $20? (options: Approve, Deny)");
+    expect(describeInputRequests([{ kind: "approval", requestId: "r", prompt: "Approve $20?", options: [{ id: "approve", label: "Approve" }, { id: "deny", label: "Deny" }] }])).toBe("Approve $20? (options: Approve, Deny)");
   });
 });

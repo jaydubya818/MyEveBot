@@ -1,4 +1,5 @@
-import { defineHook, type HookContext } from "eve/hooks";
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
+import { type HookContext } from "eve/hooks";
 
 import { db } from "../lib/receipts-db.ts";
 import { ENGINEERING_WORK_ID_PATTERN } from "../lib/engineering-work-binding.ts";
@@ -22,7 +23,7 @@ export async function requireSelectedWorkContext(
   const initiator = ctx.session.auth.initiator;
   if (typeof workId !== "string" || !ENGINEERING_WORK_ID_PATTERN.test(workId) ||
       typeof threadId !== "string" || threadId.length === 0 ||
-      ctx.channel.kind !== "http" || current?.authenticator !== "myeve-web-session" ||
+      ctx.channel.kind !== "channel:eve" || current?.authenticator !== "myeve-web-session" ||
       current.principalType !== "user" || attributes.owner !== "true" ||
       initiator?.authenticator !== "myeve-web-session" ||
       initiator.principalType !== "user" || initiator.principalId !== current.principalId ||
@@ -53,10 +54,10 @@ export async function requireSelectedWorkContext(
   }
 }
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "step.started"(_event, ctx) {
       await requireSelectedWorkContext(ctx);
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

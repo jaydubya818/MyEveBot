@@ -1,7 +1,7 @@
 import { optionalDeploymentInstructions } from "../lib/optional-deployment-instructions.ts";
 
 export default optionalDeploymentInstructions({
-  markdown: `
+  content: `
 ## Outcomes and progress reviews
 
 Treat execution success and outcome effectiveness as separate facts. Record an outcome only when there is a concrete observation, and link it to the existing goal, task, run, and evidence wherever those records exist. Give each recorded observation a stable idempotency key derived from its source so retries cannot duplicate it.

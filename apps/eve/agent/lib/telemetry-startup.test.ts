@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { isOtelDeclaration, isOtelIntegration } from "eve/instrumentation/otel";
 
 vi.mock("@vercel/otel", () => ({
   registerOTel: () => { throw new Error("A second provider must never register"); },
@@ -27,13 +26,12 @@ it("declares configured production exporters without registering another provide
   const telemetry = (await import("../instrumentation/telemetry")).default;
   expect(telemetry).not.toHaveProperty("setup");
   const policy = (await import("../instrumentation/otel")).default;
-  expect(isOtelDeclaration(policy)).toBe(true);
   expect(policy.options.tracePolicy?.({} as never)).toEqual({emit:true,recordInputs:false,recordOutputs:false});
   for (const destination of [
     (await import("../instrumentation/braintrust")).default,
     (await import("../instrumentation/raindrop")).default,
     (await import("../instrumentation/otlp")).default,
-  ]) expect(isOtelIntegration(destination)).toBe(true);
+  ]) expect(destination).toHaveProperty("spanProcessors");
 });
 
 it.each(["test", "no-key"])("keeps Raindrop network-off in %s mode even with Workshop configured", async mode => {

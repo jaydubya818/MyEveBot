@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { createHash, randomUUID } from "node:crypto";
 
 import { put } from "@vercel/blob";
@@ -11,7 +12,7 @@ import { getComputerSandbox } from "../lib/computer-context.ts";
 const MAX_BYTES = 20 * 1024 * 1024;
 const TEXT_CONTENT = /^(?:text\/|application\/(?:json|xml))/i;
 
-export default defineTool({
+export default withSofieToolPolicy("record_task_evidence", defineTool({
   description:
     "Store private, attributable QA evidence in Vercel Blob and attach its metadata to a task acceptance check. Evidence is mandatory before a required check can pass. Never capture secrets, cookies, tokens, passwords, or private form values.",
   inputSchema: z.object({
@@ -64,4 +65,4 @@ export default defineTool({
       private: true,
     };
   },
-});
+}));

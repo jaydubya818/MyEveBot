@@ -8,9 +8,9 @@ import { toolPresentation } from "@/lib/tool-presentation";
 import { ownerLocalStorage, ownerSessionStorage } from "@/lib/owner-browser-storage";
 
 
-import type { UserContent } from "ai";
-import type { HandleMessageStreamEvent, ClientSessionState } from "eve/client";
-import { Client, defaultMessageReducer, isCurrentTurnBoundaryEvent } from "eve/client";
+import { Client, conversationOf, type ClientSessionState, type MessageContent as EveMessageContent, type SessionStreamEvent } from "eve/client";
+import { archiveMessages, isCurrentTurnBoundaryEvent, isEve27Event, separateChatHistory, type SavedChatEvent } from "../lib/eve-chat-history";
+import { activeTurn } from "eve/events";
 import { useEveAgent } from "eve/react";
 import type { EveMessage, EveMessagePart } from "eve/react";
 import { Button, Dialog, Input, InputArea, LinkButton, Loader } from "@cloudflare/kumo";
@@ -201,7 +201,7 @@ type ComposerFocus = { threadId: string; start: number; end: number; direction: 
 interface SavedChat {
   workSelection?: ChatWorkSelection;
   workContextLocked?: boolean;
-  events?: readonly HandleMessageStreamEvent[];
+  events?: readonly SavedChatEvent[];
   session?: ClientSessionState;
   /** When this device wrote the copy; lets cross-device sync spot staleness. */
   savedAt?: number;
@@ -304,12 +304,14 @@ function loadSavedChat(threadId: string): SavedChat | null {
  */
 function isInterruptedChat(chat: SavedChat): boolean {
   if (chat.session?.sessionId === undefined) return false;
-  const last = (chat.events ?? []).at(-1);
-  // A session cursor with no persisted events yet means the first turn is
-  // still in flight; replaying the stream from index 0 recovers it.
-  if (last === undefined) return true;
-  if (last.type === "input.requested" || last.type === "authorization.required") return false;
-  return !isCurrentTurnBoundaryEvent(last);
+  if (!chat.events?.length) return true;
+  const { current } = separateChatHistory(chat.events, chat.session.sessionId);
+  if (!current.length) return false;
+  const turn = activeTurn(conversationOf(current).view);
+  if (!turn) return false;
+  const latestTurnFact = current.findLast(event =>
+    event.type === "turn.started" || event.type === "turn.paused" || event.type === "turn.settled");
+  return latestTurnFact?.type !== "turn.paused";
 }
 
 function saveLocalChat(threadId: string, chat: SavedChat): void {
@@ -570,8 +572,6 @@ function hasVisibleParts(message: EveMessage): boolean {
       case "text":
       case "reasoning":
         return part.text.trim().length > 0;
-      case "step-start":
-        return false;
       default:
         return true;
     }
@@ -2048,8 +2048,8 @@ function ChatThread({
   // switched threads or reloaded while the agent was replying), reattach to
   // the durable session's stream and catch up live. null means no reattach;
   // an array collects the replayed/live events until the turn settles.
-  const [resumedEvents, setResumedEvents] = useState<readonly HandleMessageStreamEvent[] | null>(
-    () => (!ownerConflict && allowResume && initialChat.session?.sessionId ? [] : null),
+  const [resumedEvents, setResumedEvents] = useState<readonly SavedChatEvent[] | null>(
+    () => (!ownerConflict && allowResume && initialChat.session?.sessionId && (initialChat.events ?? []).some(isEve27Event) ? [] : null),
   );
   const resuming = resumedEvents !== null;
 
@@ -2057,7 +2057,7 @@ function ChatThread({
   // than render effects so persistence keeps working after this component
   // unmounts (the store finishes the turn in the background).
   const liveRef = useRef<{
-    events: HandleMessageStreamEvent[];
+    events: SavedChatEvent[];
     session: ClientSessionState | undefined;
     timer: ReturnType<typeof setTimeout> | undefined;
   }>({ events: [...(initialChat.events ?? [])], session: initialChat.session, timer: undefined });
@@ -2069,10 +2069,13 @@ function ChatThread({
     onPersist(reconcileChatSession({ events: [...live.events], session: live.session, ...workContext() }));
   }
 
+  const history = useRef(separateChatHistory(initialChat.events ?? [], initialChat.session?.sessionId)).current;
+  const archived = useMemo(() => archiveMessages(history.archive), [history]);
   const agent = useEveAgent({
     headers: conversationHeaders,
-    initialEvents: initialChat.events ?? [],
-    initialSession: ownerConflict ? undefined : initialChat.session,
+    initialEvents: history.current,
+    followWhile: view => activeTurn(view) !== undefined,
+    initialSession: ownerConflict || (history.archive.length && !history.current.length) ? undefined : initialChat.session,
     // Ride the selected gateway model (and reasoning effort, when set) along
     // with every turn; the agent's dynamic model resolver reads them from the
     // turn's client context. clientTime gives the agent the exact minute
@@ -2113,7 +2116,7 @@ function ChatThread({
     onEvent(event) {
       const live = liveRef.current;
       live.events.push(event);
-      if (event.type === "message.received" || isCurrentTurnBoundaryEvent(event)) {
+      if (event.type === "delivery.consumed" || isCurrentTurnBoundaryEvent(event)) {
         persistLive();
       } else {
         clearTimeout(live.timer);
@@ -2130,7 +2133,7 @@ function ChatThread({
     },
     onFinish(snapshot) {
       clearTimeout(liveRef.current.timer);
-      const chat = reconcileChatSession({ events: snapshot.events, session: snapshot.session, ...workContext() });
+      const chat = reconcileChatSession({ events: [...history.archive, ...snapshot.events], session: snapshot.session, ...workContext() });
       liveRef.current = { events: [...chat.events], session: chat.session, timer: undefined };
       onPersist(chat);
       onActivity();
@@ -2159,19 +2162,19 @@ function ChatThread({
     if (!resuming) return;
     const controller = new AbortController();
     const base = initialChat.events ?? [];
-    const collected: HandleMessageStreamEvent[] = [];
+    const collected: SessionStreamEvent[] = [];
     let persistTimer: ReturnType<typeof setTimeout> | undefined;
     (async () => {
-      const client = new Client({ host: window.location.origin, headers: conversationHeaders });
-      const session = client.sessions.attach(initialChat.session!.sessionId, { streamIndex: initialChat.session!.streamIndex });
+      const client = new Client({ baseUrl: window.location.origin, headers: conversationHeaders });
+      const session = client.sessions.attach(initialChat.session!.sessionId, initialChat.session!);
       let streamUnavailable = false;
       try {
-        const collect = (event: HandleMessageStreamEvent) => {
+        const collect = (event: SessionStreamEvent) => {
           collected.push(event);
           setResumedEvents([...collected]);
           clearTimeout(persistTimer);
           persistTimer = setTimeout(() => {
-            onPersist({ events: [...base, ...collected], session: session.state, ...workContext() });
+            onPersist(reconcileChatSession({ events: [...base, ...collected], session: session.state, ...workContext() }));
           }, 800);
         };
         // A clean saved boundary can still be behind the durable session
@@ -2183,7 +2186,7 @@ function ChatThread({
         if (isInterruptedChat({ events: [...base, ...collected], session: session.state })) {
           for await (const event of session.stream({ signal: controller.signal })) {
             collect(event);
-            if (isCurrentTurnBoundaryEvent(event) || event.type === "input.requested" || event.type === "authorization.required") break;
+            if (isCurrentTurnBoundaryEvent(event) || event.type === "turn.paused") break;
           }
         }
       } catch {
@@ -2213,31 +2216,27 @@ function ChatThread({
   // While reattached, render the merged log through the same reducer the
   // agent store uses, so the view is indistinguishable from a live turn.
   const events = useMemo(
-    () => (resumedEvents === null ? agent.events : [...(initialChat.events ?? []), ...resumedEvents]),
+    () => (resumedEvents === null ? [...history.archive, ...agent.events] : [...(initialChat.events ?? []), ...resumedEvents]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [agent.events, resumedEvents],
   );
-  const messages = useMemo(() => {
-    if (resumedEvents === null) return agent.data.messages;
-    const reducer = defaultMessageReducer();
-    let projected = reducer.initial();
-    for (const event of events) projected = reducer.reduce(projected, event);
-    return projected.messages;
-  }, [agent.data.messages, events, resumedEvents]);
+  const messages = useMemo(() => [...archived, ...(resumedEvents === null ? agent.messages
+    : conversationOf([...history.current, ...resumedEvents.filter(isEve27Event)]).messages)],
+    [agent.messages, archived, history, resumedEvents]);
   const failedTurn = useMemo(() => latestTurnFailed(events), [events]);
   const contextLimit = useMemo(() => latestTurnContextLimit(events), [events]);
-  const accountingFence = useMemo(()=>JSON.stringify(events.findLast(event=>event.type==="turn.failed")??{}).includes("EXTERNAL_ALPHA_SHARED_FENCED"),[events]);
+  const accountingFence = useMemo(()=>JSON.stringify(events.findLast(event=>event.type==="turn.failed" || (event.type === "turn.settled" && event.data.outcome === "failed"))??{}).includes("EXTERNAL_ALPHA_SHARED_FENCED"),[events]);
 
   // Backfill titles for threads restored from storage (e.g. the migrated
   // pre-threads chat) whose meta still has the placeholder title.
   useEffect(() => {
-    const title = deriveTitle(agent.data.messages);
+    const title = deriveTitle(agent.messages);
     if (title) onTitle(title);
     // Intentionally run once per mounted thread.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isBusy = resuming || agent.status === "submitted" || agent.status === "streaming";
+  const isBusy = resuming || agent.status === "resuming" || agent.status === "busy";
 
   // Report turn activity up so the sidebar can dot busy threads. Deliberately
   // not cleared on unmount: a turn keeps running server-side when the user
@@ -2252,10 +2251,12 @@ function ChatThread({
   const usageByTurn = useMemo(() => {
     const map = new Map<string, TurnUsage>();
     for (const event of events) {
-      if (event.type !== "step.completed") continue;
+      if (event.type !== "step.completed" && event.type !== "usage.recorded") continue;
+      const turnId = event.scope?.turnId ?? ("turnId" in event.data ? event.data.turnId : undefined);
+      if (typeof turnId !== "string" || !turnId) continue;
       const usage = event.data.usage;
       if (!usage) continue;
-      const entry = map.get(event.data.turnId) ?? {
+      const entry = map.get(turnId) ?? {
         costUsd: 0,
         inputTokens: 0,
         outputTokens: 0,
@@ -2267,7 +2268,7 @@ function ChatThread({
       entry.outputTokens += usage.outputTokens ?? 0;
       entry.cacheReadTokens += usage.cacheReadTokens ?? 0;
       entry.cacheWriteTokens += usage.cacheWriteTokens ?? 0;
-      map.set(event.data.turnId, entry);
+      map.set(turnId, entry);
     }
     return map;
   }, [events]);
@@ -2388,7 +2389,7 @@ function ChatThread({
       setSavingConversation(false);
     }
     const staged = attachments;
-    let message: UserContent = text;
+    let message: EveMessageContent = text;
     setUploadError(null);
     clearReattachNote();
     recognitionRef.current?.stop();
@@ -2455,7 +2456,7 @@ function ChatThread({
 
   function respondToInput(requestId: string, optionId: string) {
     if (ownerConflict) return;
-    void agent.respond([{ requestId, optionId }]);
+    void agent.respond([{ interactionId: requestId, optionId }]);
   }
 
   function editMessage(text: string) {
@@ -2514,11 +2515,11 @@ function ChatThread({
    */
   function forkFromMessage(message: EveMessage, includeTurn: boolean, draftText?: string) {
     const turnId = message.metadata?.turnId;
-    let sliced: readonly HandleMessageStreamEvent[] = events;
+    let sliced: readonly SavedChatEvent[] = events;
     if (turnId !== undefined) {
-      const matches = (event: HandleMessageStreamEvent) =>
+      const matches = (event: SavedChatEvent) =>
         "data" in event &&
-        (event.data as { turnId?: string } | undefined)?.turnId === turnId;
+        (event.scope?.turnId ?? (event.data as { turnId?: string } | undefined)?.turnId) === turnId;
       if (includeTurn) {
         const last = events.findLastIndex(matches);
         if (last >= 0) sliced = events.slice(0, last + 1);
@@ -3434,11 +3435,12 @@ function ChatPart({
         </Attachment>
       );
 
-    case "dynamic-tool": {
-      const request = part.toolMetadata?.eve?.inputRequest;
-      const {label,failed,governed} = toolPresentation(part.toolName,part.input,"output" in part?part.output:undefined,part.state);
-      const running = part.state === "input-streaming" || part.state === "input-available";
-      const expandable = part.input !== undefined || part.state === "output-available" || part.state === "output-error";
+    case "tool": {
+      const request = part.interaction?.status === "open" ? part.interaction.request : undefined;
+      const presentationState = part.state === "completed" ? "output-available" : part.state === "failed" || part.state === "rejected" ? "output-error" : part.state === "approval" ? "approval-requested" : part.state === "streaming" ? "input-streaming" : "input-available";
+      const {label,failed,governed} = toolPresentation(part.name,part.input,"output" in part?part.output:undefined,presentationState);
+      const running = presentationState === "input-streaming" || presentationState === "input-available";
+      const expandable = part.input !== undefined || presentationState === "output-available" || presentationState === "output-error";
 
       const marker = (
         <Marker role={running ? "status" : undefined}>
@@ -3447,7 +3449,7 @@ function ChatPart({
               <Loader size={14} />
             ) : failed ? (
               <XIcon />
-            ) : part.state === "output-available" ? (
+            ) : presentationState === "output-available" ? (
               <CheckIcon />
             ) : (
               <WrenchIcon />
@@ -3459,7 +3461,7 @@ function ChatPart({
 
       return (
         <div className="flex flex-col gap-2">
-          {part.toolName === "mission_control" && part.state === "output-available" && <EnterpriseMissionCard input={part.input} output={part.output} onRefresh={onEnterpriseRefresh} />}
+          {part.name === "mission_control" && presentationState === "output-available" && <EnterpriseMissionCard input={part.input} output={part.output} onRefresh={onEnterpriseRefresh} />}
           {expandable ? (
             <details>
               <summary aria-label={`${label}. Open Proof of Work / Advanced`} className="w-fit cursor-pointer list-none rounded-md hover:brightness-125 [&::-webkit-details-marker]:hidden">
@@ -3467,10 +3469,10 @@ function ChatPart({
                 {governed && <span className="ms-5 text-xs text-kumo-subtle">Proof of Work / Advanced</span>}
               </summary>
               <div className="mt-2 flex flex-col gap-2 border-s-2 border-kumo-hairline ps-3">
-                {governed && <p className="text-xs text-kumo-subtle">Technical evidence: {part.toolName}</p>}
+                {governed && <p className="text-xs text-kumo-subtle">Technical evidence: {part.name}</p>}
                 <ToolPayload label="Input" value={part.input} />
-                {part.state === "output-error" && <ToolPayload label="Error" value={part.errorText} />}
-                {part.state === "output-available" && (
+                {presentationState === "output-error" && <ToolPayload label="Error" value={part.error?.message ?? "The tool did not complete."} />}
+                {presentationState === "output-available" && (
                   <ToolPayload label="Output" value={part.output} />
                 )}
               </div>
@@ -3478,12 +3480,12 @@ function ChatPart({
           ) : (
             marker
           )}
-          {part.state === "output-error" && (
+          {presentationState === "output-error" && (
             <Bubble variant="destructive">
-              <BubbleContent>{governed ? "This action needs attention. Open Proof of Work / Advanced for the details." : part.errorText}</BubbleContent>
+              <BubbleContent>{governed ? "This action needs attention. Open Proof of Work / Advanced for the details." : part.error?.message ?? "The tool did not complete."}</BubbleContent>
             </Bubble>
           )}
-          {part.state === "approval-requested" && request && (
+          {request && (
             <Bubble variant="outline">
               <BubbleContent>
                 <div className="flex flex-col gap-3">
@@ -3501,7 +3503,7 @@ function ChatPart({
                               : "secondary"
                         }
                         disabled={readOnly}
-                        onClick={() => onRespond(request.requestId, option.id)}
+                        onClick={() => onRespond(part.interaction!.interactionId, option.id)}
                       >
                         {option.label}
                       </Button>
@@ -3515,54 +3517,28 @@ function ChatPart({
       );
     }
 
-    case "authorization":
-      if (part.state === "completed") {
-        return (
-          <Marker>
-            <MarkerIcon>
-              {part.outcome === "authorized" ? <CheckIcon /> : <XIcon />}
-            </MarkerIcon>
-            <MarkerContent>
-              {part.outcome === "authorized"
-                ? `${part.displayName} connected`
-                : `${part.displayName} authorization ${part.outcome}`}
-            </MarkerContent>
-          </Marker>
-        );
-      }
+    case "interaction": {
+      const signIn = part.request.signIn;
       return (
         <Bubble variant="outline">
           <BubbleContent>
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <KeyIcon className="size-4 text-kumo-subtle" aria-hidden />
-                {part.displayName}
+            <p>{signIn?.displayName ?? part.request.title ?? part.request.prompt}</p>
+            {part.status === "settled" ? (
+              <p>{part.outcome === "accepted" ? "Completed" : "Closed"}</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {signIn?.userCode && <code>{signIn.userCode}</code>}
+                {!readOnly && signIn?.url && <LinkButton href={signIn.url} external>Sign in</LinkButton>}
+                {part.request.options?.map(option => (
+                  <Button key={option.id} size="sm" disabled={readOnly}
+                    onClick={() => onRespond(part.interactionId, option.id)}>{option.label}</Button>
+                ))}
               </div>
-              <p className="text-sm text-kumo-subtle">{part.description}</p>
-              {part.authorization?.userCode && (
-                <code className="w-fit rounded-md bg-kumo-tint px-2.5 py-1 font-mono text-sm tracking-widest">
-                  {part.authorization.userCode}
-                </code>
-              )}
-              {!readOnly && part.authorization?.url && (
-                <LinkButton
-                  href={part.authorization.url}
-                  target="_blank"
-                  variant="primary"
-                  size="sm"
-                  external
-                  className="w-fit"
-                >
-                  Sign in
-                </LinkButton>
-              )}
-            </div>
+            )}
           </BubbleContent>
         </Bubble>
       );
-
-    case "step-start":
-      return null;
+    }
 
     default:
       return null;

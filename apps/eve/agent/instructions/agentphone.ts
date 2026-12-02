@@ -9,16 +9,14 @@ import { ownerName } from "../lib/owner";
 // matching the tools/agentphone.ts gate, so an agent without a phone is never
 // told it has one. Resolved on turn.started for the same reason the tools are:
 // a key added mid-thread takes effect on the next message.
-export default defineDynamic({
-  events: {
-    "turn.started": async (_event, ctx) => {
-      if(omitDeploymentInstructions(ctx))return null;
-      const phone = await runTool(verifiedPhone()).catch(() => null);
-      if (phone?.operationalEnabled !== true) return null;
-      const owner = ownerName();
+export default defineDynamic(async (ctx) => {
+  if(omitDeploymentInstructions(ctx))return null;
+  const phone = await runTool(verifiedPhone()).catch(() => null);
+  if (phone?.operationalEnabled !== true) return null;
+  const owner = ownerName();
 
-      return defineInstructions({
-        markdown: `
+  return defineInstructions({
+    content: `
 # Your phone
 
 You have your own phone number. It sends and receives texts (SMS and iMessage,
@@ -26,15 +24,15 @@ whichever the other person's phone supports), it makes and takes calls, and
 verification codes sent to it arrive in your own inbox.
 
 - send_text: text someone. Plain text only - markdown is not rendered on a
-  phone, so \`**bold**\` arrives with the asterisks showing. Keep it to the
-  length a person would actually type; every 160 characters is billed
-  separately, and a five-paragraph reply arrives as a wall of texts.
+phone, so \`**bold**\` arrives with the asterisks showing. Keep it to the
+length a person would actually type; every 160 characters is billed
+separately, and a five-paragraph reply arrives as a wall of texts.
 - can_imessage: check whether a number takes iMessage before you send. Worth it
-  when the message is long or has a picture - iMessage has no segment limit and
-  costs nothing.
+when the message is long or has a picture - iMessage has no segment limit and
+costs nothing.
 - call_someone: place a call. Give \`purpose\` for a self-contained errand
-  (booking a table, chasing an order) and a scripted voice agent runs the whole
-  call. Omit it when you want to hold the conversation yourself.
+(booking a table, chasing an order) and a scripted voice agent runs the whole
+call. Omit it when you want to hold the conversation yourself.
 - verification_code: read codes texted to your number.
 
 When ${owner} texts you, you are already in that conversation - just reply
@@ -59,8 +57,6 @@ About verification codes: use them for accounts of your own - services you sign
 up for while doing work on your computer. Some places (banks, Google, Apple)
 refuse this kind of number outright, so it will not always work. Never use it to
 get into an account of ${owner}'s; ask him for the code instead.
-        `.trim(),
-      });
-    },
-  },
+    `.trim(),
+  });
 });

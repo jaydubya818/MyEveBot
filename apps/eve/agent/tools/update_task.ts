@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { taskOwnerFromAuth, transitionTask } from "../../lib/task-runs.ts";
 import { ownerName } from "../lib/owner.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("update_task", defineTool({
   description:
     `Update an owner-scoped audited task lifecycle. You can start queued work, request or resume after approval, fail honestly, prepare a failed task for retry, or cancel work when ${ownerName()} asks you to stop. After cancel, stop taking task actions.`,
   inputSchema: z.object({
@@ -29,4 +30,4 @@ export default defineTool({
       input.reason,
     );
   },
-});
+}));

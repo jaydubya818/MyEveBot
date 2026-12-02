@@ -38,3 +38,13 @@ test("a new user message also clears a prior failure in a partial replay", () =>
 test("a waiting session without a failed turn has no failure card", () => {
   assert.equal(latestTurnFailed([started("turn-1"), { type: "session.waiting" }]), false);
 });
+
+test("Eve 1.0 restores the failure and context-limit guidance from a settled turn", () => {
+  const event = { type: "turn.settled", data: { turnId: "turn-1", outcome: "failed",
+    error: { code: "MODEL_ERROR", message: "EXTERNAL_ALPHA_CONTEXT_BOUND" } } };
+  const replay = [started("turn-1"), event, { type: "delivery.settled" }];
+  assert.equal(latestTurnFailed(replay), true);
+  assert.equal(latestTurnContextLimit(replay), true);
+  assert.equal(latestTurnFailed([event, { type: "delivery.consumed", data: { turnId: "turn-2" } }]), false);
+  assert.equal(latestTurnFailed([event, { ...event, data: { outcome: "cancelled" } }]), false);
+});

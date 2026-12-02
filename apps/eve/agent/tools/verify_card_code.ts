@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { Schema } from "effect";
 import { defineTool } from "eve/tools";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -14,7 +15,7 @@ const Input = Schema.Struct({
   }),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("verify_card_code", defineTool({
   // The owner's approval is the explicit authorization recorded with
   // Agentcard after the code verifies. Guest turns remain denied in code.
   approval: (context) => guestDenial(context) ?? "user-approval",
@@ -24,4 +25,4 @@ export default defineTool({
   async execute({ code }, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.verify_card_code");
   },
-});
+}));

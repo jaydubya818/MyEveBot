@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -12,7 +13,7 @@ import {
 } from "../../lib/goals.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("manage_goal_structure", defineTool({
   description: "Manage a goal's versioned plan, milestones, task dependencies, and conversation links. Adding a new plan preserves the previous version. Cyclic dependencies are rejected.",
   inputSchema: z.object({
     action: z.enum(["create_plan", "create_milestone", "update_milestone", "delete_milestone", "add_dependency", "remove_dependency", "link_thread"]),
@@ -56,4 +57,4 @@ export default defineTool({
         await linkGoalThread(ownerId, input.goalId, input.threadId); return { ok: true };
     }
   },
-});
+}));

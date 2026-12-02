@@ -180,9 +180,9 @@ describe.each(["external-alpha", "qdev"] as const)("denial under a %s installati
     } finally { vi.unstubAllGlobals(); }
   });
   it("automatic compaction rejects ordinary owner sessions before auxiliary model dispatch", async () => {
-    const { default: ledger } = await import("../../agent/hooks/task-ledger.ts");
+    const { lifecycle: ledger } = await import("../../agent/hooks/task-ledger.ts");
     const ctx = { session: { id: "fixture-session", auth: { current: { principalType: "user", principalId: "fixture-owner", attributes: { owner: "true" } } } } };
-    await expect((ledger.events!["compaction.requested"] as any)({ data: {} }, ctx)).rejects.toThrow("EXTERNAL_ALPHA_PAID_PATH_DENIED:context-compaction");
+    await expect((ledger["compaction.requested"] as any)({ data: {} }, ctx)).rejects.toThrow("EXTERNAL_ALPHA_PAID_PATH_DENIED:context-compaction");
     expect(calls).toEqual([]);
   });
   it("qualification model hook", async () => {

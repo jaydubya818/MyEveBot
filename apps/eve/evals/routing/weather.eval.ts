@@ -11,7 +11,7 @@ export default defineEval({
       input: { city: /toronto/i },
       count: 1,
     });
-    t.noFailedActions();
+    t.noFailedCalls();
     t.maxToolCalls(2);
     t.messageIncludes(/toronto/i).soft();
   },

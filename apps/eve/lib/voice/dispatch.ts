@@ -1,22 +1,22 @@
 // Bridges ask_sofie calls from the voice model into the real eve agent over the
 // existing web channel. One eve session per voice conversation (Sofie keeps
 // context across dispatches); one turn in flight at a time.
-import type { UserContent } from "ai";
-import { Client, type ClientSession, type SendTurnOptions, type HandleMessageStreamEvent } from "eve/client";
+import { isEve27Event, type SavedChatEvent } from "../eve-chat-history.ts";
+import { Client, type ClientSession, type SendTurnOptions, type MessageContent } from "eve/client";
 
 import { toUserContent, type VoiceAttachment } from "./attachments";
 import { dispatchOutcome, type DispatchOutcome } from "./bridge";
 
 export interface DispatchResult extends DispatchOutcome {
-  events: HandleMessageStreamEvent[];
+  events: SavedChatEvent[];
   busy?: boolean;
 }
 
 /** Fixed session operations used by voice and injectable in tests. */
 export interface DispatchSession {
   readonly state: ClientSession["state"];
-  send(message: string | UserContent, options?: SendTurnOptions): Promise<AsyncIterable<HandleMessageStreamEvent>>;
-  respond(responses: ReadonlyArray<{ requestId: string; optionId?: string; text?: string }>): Promise<AsyncIterable<HandleMessageStreamEvent>>;
+  send(message: MessageContent, options?: SendTurnOptions): Promise<AsyncIterable<SavedChatEvent>>;
+  respond(responses: ReadonlyArray<{ requestId: string; optionId?: string; text?: string }>): Promise<AsyncIterable<SavedChatEvent>>;
   cancel(): Promise<unknown>;
 }
 
@@ -31,12 +31,23 @@ const BUSY_RESULT: DispatchResult = {
 
 export class SofieDispatcher {
   private session: DispatchSession | undefined;
-  private readonly client = new Client({ host: "" });
+  private readonly client = new Client({ baseUrl: "" });
   private inFlight = false;
   private cancelRequested = false;
 
   constructor(sessionId?: string, session?: DispatchSession) {
-    this.session = session ?? (sessionId ? this.client.sessions.attach(sessionId) : undefined);
+    this.session = session ?? (sessionId ? this.adapt(this.client.sessions.attach(sessionId)) : undefined);
+  }
+
+  private adapt(session: ClientSession): DispatchSession {
+    return {
+      get state() { return session.state; },
+      send: async (message, options) => (await session.send(message, options)).stream(),
+      respond: async responses => (await session.respond(responses.map(({ requestId, ...answer }) => ({
+        interactionId: requestId, ...answer,
+      })))).stream(),
+      cancel: () => session.cancel(),
+    };
   }
 
   get busy(): boolean {
@@ -88,15 +99,15 @@ export class SofieDispatcher {
   }
 
   private async run(
-    payload: { message?: string | UserContent; clientContext?: NonNullable<SendTurnOptions["clientContext"]>; inputResponses?: ReadonlyArray<{ requestId: string; optionId?: string; text?: string }> },
+    payload: { message?: MessageContent; clientContext?: NonNullable<SendTurnOptions["clientContext"]>; inputResponses?: ReadonlyArray<{ requestId: string; optionId?: string; text?: string }> },
     onToolStarted?: (toolName: string) => void,
   ): Promise<DispatchResult> {
     if (this.inFlight) return BUSY_RESULT;
     this.inFlight = true;
     this.cancelRequested = false;
-    const events: HandleMessageStreamEvent[] = [];
+    const events: SavedChatEvent[] = [];
     try {
-      let response: AsyncIterable<HandleMessageStreamEvent>;
+      let response: AsyncIterable<SavedChatEvent>;
       if (payload.inputResponses) {
         if (!this.session) throw new Error("There is no voice session awaiting input.");
         response = await this.session.respond(payload.inputResponses);
@@ -104,12 +115,13 @@ export class SofieDispatcher {
         response = await this.session.send(payload.message!, { clientContext: payload.clientContext });
       } else {
         const created = await this.client.sessions.create({ message: payload.message!, clientContext: payload.clientContext });
-        this.session = created.session;
-        response = created.response;
+        this.session = this.adapt(created.session);
+        response = created.delivery.stream();
         if (this.cancelRequested) await this.session.cancel();
       }
       for await (const event of response) {
         events.push(event);
+        if (isEve27Event(event) && event.type === "call.requested") onToolStarted?.(event.data.capability.name);
         if (event.type === "actions.requested") {
           for (const action of event.data.actions) {
             if (action.kind === "tool-call") onToolStarted?.(action.toolName);

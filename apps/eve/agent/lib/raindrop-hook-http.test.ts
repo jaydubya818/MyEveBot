@@ -34,9 +34,7 @@ interface WireEvent {
   properties: Record<string, unknown>;
 }
 async function loadEvents() {
-  const hook = (await import("../hooks/raindrop")).default;
-  if (hook.events === undefined) throw new Error("Missing hook events");
-  return hook.events;
+  return (await import("../hooks/raindrop")).lifecycle as Record<string, (event: any, ctx: HookContext) => Promise<void>>;
 }
 async function withIngest(run: (requests: WireEvent[], restartClient: () => void) => Promise<void>, failTerminal = false) {
   const requests: WireEvent[] = [];

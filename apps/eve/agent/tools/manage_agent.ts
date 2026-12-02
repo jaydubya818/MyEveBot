@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -42,7 +43,7 @@ const configuration = z.object({
     .optional(),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("manage_agent", defineTool({
   description:
     "Create, edit, pause, resume, archive, or copy a persistent agent after direct owner approval. New agents and copies have no capability grants. Editing preserves existing capability, risk and execution limits. Use the owner agent settings to review any permission expansion. An agent identity is not an environment or a harness.",
   availableInSubagents: false,
@@ -135,4 +136,4 @@ export default defineTool({
       );
     });
   },
-});
+}));

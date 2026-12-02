@@ -6,9 +6,7 @@ import { MockLanguageModelV4, convertArrayToReadableStream } from 'ai/test';
 const usage = { inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 0, text: 0, reasoning: 0 } };
 export default defineAgent({
   build: { externalDependencies: ['@remotion/bundler', '@remotion/renderer', 'heif2jpeg', 'js-tiktoken'] },
-  model: defineDynamic({ events: {
-    'turn.started': () => ({ model: 'openai/gpt-4o', modelContextWindowTokens: 128000 }),
-    'step.started': () => ({ modelContextWindowTokens: 128000, model: new MockLanguageModelV4({
+  model: defineDynamic(() => ({ modelContextWindowTokens: 128000, model: new MockLanguageModelV4({
       modelId: 'composed-golden-deterministic-fixture',
       doStream: async ({ prompt }) => {
         const last = prompt.at(-1), answer = last?.role === 'tool';
@@ -22,6 +20,5 @@ export default defineAgent({
         return { stream: convertArrayToReadableStream([{ type: 'stream-start', warnings: [] }, ...parts,
           { type: 'finish', finishReason: { unified: answer ? 'stop' : 'tool-calls', raw: answer ? 'stop' : 'tool_calls' }, usage }]) };
       },
-    }) }),
-  } }),
+    }) })),
 });

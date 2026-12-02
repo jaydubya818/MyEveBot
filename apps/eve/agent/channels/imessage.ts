@@ -33,7 +33,6 @@ import {
   imessageContinuationToken,
   isIMessageResetCommand,
   legacyIMessageContinuationToken,
-  renderIMessageInputRequests,
 } from "../lib/imessage-session";
 
 // iMessage, via the shared-number router (agent/lib/effect/imessage.ts). The
@@ -443,11 +442,11 @@ const unqualifiedChannel = () => defineChannel<
               resetRouteReceivedAtMs: routeReceivedAtMs,
             }),
           );
-          await from(continuationToken).reset({
+          await from(continuationToken).end({
             reason: "iMessage owner requested /new",
           });
           if (legacyToken !== continuationToken) {
-            await from(legacyToken).reset({
+            await from(legacyToken).end({
               reason: "iMessage owner requested /new",
             });
           }
@@ -555,7 +554,7 @@ const unqualifiedChannel = () => defineChannel<
             },
           },
         );
-        sessionId = session.id;
+        sessionId = session.sessionId;
       } catch (error) {
         // The batch's other texts go back to the queue; dropping this
         // message's own claim lets the router's retry reprocess it.
@@ -615,39 +614,36 @@ const unqualifiedChannel = () => defineChannel<
   },
 
   events: {
-    // Typing shows the moment Sofie starts working (same convention as eve's
-    // Slack/Discord/Teams channels) and is re-asserted while tools run so the
-    // bubble survives long turns. The reply itself clears it on the owner's
-    // device; only a turn that ends without delivering any text stops it by
-    // hand.
-    async "turn.started"(_event, channel) {
+    async "turn.started"(_event, { channel }) {
       channel.state.replied = false;
       channel.state.typingAt = Date.now();
       await signalTyping(channel.state, "start");
     },
-    async "actions.requested"(_event, channel) {
+    async "call.requested"(_event, { channel }) {
       if (Date.now() - channel.state.typingAt < TYPING_REASSERT_MS) return;
       channel.state.typingAt = Date.now();
       await signalTyping(channel.state, "start");
     },
-    async "turn.completed"(_event, channel) {
-      if (!channel.state.replied) await signalTyping(channel.state, "stop");
+    async "content.completed"(event, { channel }) {
+      const { kind, phase, value } = event.data;
+      if (phase === "reply" && kind === "text" && typeof value === "string" && value) {
+        await deliverText(channel.state, value);
+      }
     },
-    async "turn.cancelled"(_event, channel) {
-      if (!channel.state.replied) await signalTyping(channel.state, "stop");
+    async "interaction.opened"(event, { channel }) {
+      const { request } = event.data;
+      // Sign-in credentials belong exclusively on the authorized web surface.
+      const question = request.kind === "sign-in" ? "Open Sofie on the web to sign in." : request.prompt;
+      const options = request.kind === "sign-in" ? "" : (request.options ?? []).map(option => option.label).join(" / ");
+      await deliverText(channel.state, options ? `${question}
+${options}` : question);
     },
-    async "message.completed"(event, channel) {
-      if (event.finishReason === "tool-calls" || !event.message) return;
-      await deliverText(channel.state, event.message);
-    },
-    async "input.requested"(event, channel) {
-      await deliverText(channel.state, renderIMessageInputRequests(event.requests));
-    },
-    async "turn.failed"(_event, channel) {
-      await deliverText(
-        channel.state,
-        "I hit an error while handling that. Please try again, or rephrase.",
-      );
+    async "turn.settled"(event, { channel }) {
+      if (event.data.outcome !== "failed") {
+        if (!channel.state.replied) await signalTyping(channel.state, "stop");
+        return;
+      }
+      await deliverText(channel.state, "I hit an error while handling that. Please try again, or rephrase.");
     },
   },
 });

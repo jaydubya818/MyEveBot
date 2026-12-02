@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { getComputerSessionForRuntime, listComputerActions } from "../../lib/computer-sessions.ts";
 import { computerAgent, computerOwnerId } from "../lib/computer-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("get_computer_session", defineTool({
   description: "Inspect the current Agent computer session, including lifecycle, current page, actions, and durable artifacts.",
   inputSchema: z.object({}),
   async execute(_input, ctx) {
@@ -23,4 +24,4 @@ export default defineTool({
       }, actions: output.actions,
     } : output };
   },
-});
+}));

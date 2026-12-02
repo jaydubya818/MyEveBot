@@ -1,6 +1,7 @@
 import { ownerLocalStorage, ownerSessionStorage } from "@/lib/owner-browser-storage";
-import type { HandleMessageStreamEvent, ClientSessionState } from "eve/client";
-import { isCurrentTurnBoundaryEvent } from "eve/client";
+import type { ClientSessionState } from "eve/client";
+import type { SavedChatEvent } from "./eve-chat-history";
+import { isCurrentTurnBoundaryEvent, isEve27Event } from "./eve-chat-history";
 
 /**
  * Client-side persistence engine for web chat threads.
@@ -28,7 +29,7 @@ import { isCurrentTurnBoundaryEvent } from "eve/client";
 // --- Types shared with the chat UI ---
 
 export interface SavedChat {
-  events?: readonly HandleMessageStreamEvent[];
+  events?: readonly SavedChatEvent[];
   session?: ClientSessionState;
   /**
    * A user message saved before eve accepts the turn. This is deliberately
@@ -186,10 +187,11 @@ export function failPendingMessage(
  */
 export function pendingMessageMatchesEvent(
   pending: PendingUserMessage,
-  event: HandleMessageStreamEvent,
+  event: SavedChatEvent,
 ): boolean {
-  if (event.type !== "message.received") return false;
-  const receivedParts = event.data.parts;
+  if (event.type !== "message.received" && event.type !== "delivery.consumed") return false;
+  const receivedParts = isEve27Event(event) && event.type === "delivery.consumed"
+    ? event.data.parts.map(part => ({ ...part, type: part.kind })) : ("parts" in event.data ? event.data.parts : undefined);
   if (!Array.isArray(receivedParts)) {
     return (
       pending.parts.length === 1 &&
@@ -217,7 +219,7 @@ export function pendingMessageMatchesEvent(
 
 export function reconcilePendingMessage(
   pending: PendingUserMessage | undefined,
-  event: HandleMessageStreamEvent,
+  event: SavedChatEvent,
 ): PendingUserMessage | undefined {
   return pending !== undefined && pendingMessageMatchesEvent(pending, event)
     ? undefined
@@ -632,7 +634,10 @@ export function clearTombstone(id: string): void {
  * that merely *contained* the sent text for the echo, which suppressed
  * mismatch detection or stopped catch-up at the wrong turn's boundary.
  */
-export function messageEchoText(event: HandleMessageStreamEvent): string {
+export function messageEchoText(event: SavedChatEvent): string {
+  if (isEve27Event(event) && event.type === "delivery.consumed") {
+    return event.data.parts.filter(part => part.kind === "text").map(part => part.text).join("").trim();
+  }
   if (event.type !== "message.received") return "";
   const { message, parts } = event.data as {
     message?: unknown;
@@ -772,9 +777,9 @@ export function acceptedComputerSendNeedsRecovery(input: {
  * present the copy as settled - the log may continue past it.
  */
 export async function readCatchUpStream(
-  stream: AsyncIterable<HandleMessageStreamEvent>,
+  stream: AsyncIterable<SavedChatEvent>,
   hasEventAfter: (consumedCount: number) => Promise<boolean>,
-  onEvent: (event: HandleMessageStreamEvent) => void,
+  onEvent: (event: SavedChatEvent) => void,
 ): Promise<CatchUpStop> {
   let consumed = 0;
   for await (const event of stream) {

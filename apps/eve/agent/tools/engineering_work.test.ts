@@ -4,13 +4,13 @@ vi.mock('../../lib/capability-registry.ts', () => ({ checkCapabilityAvailability
 vi.mock('../../lib/engineering/store.ts', () => ({ WorkStore: class {} }));
 vi.mock('../../lib/engineering/worker-projection.ts', () => ({ EngineeringWorkerProjectionStore: class { get = mocks.get; } }));
 vi.mock('../../lib/engineering/coding-sessions.ts', () => ({ FactoryCodingSessionAdapter: class { observe = mocks.observe; } }));
-import definition from './engineering_work.ts';
+import { resolveForSession as definition } from './engineering_work.ts';
 
 const workId = '11111111-1111-4111-8111-111111111111';
 const context = () => ({ session: { id: 'synthetic-chat', auth: { current: {
   principalId: 'owner', principalType: 'user', attributes: { owner: 'true' },
 } } } });
-const discover = (ctx: ReturnType<typeof context>) => definition.events['step.started']!({}, ctx as never) as Promise<any>;
+const discover = (ctx: ReturnType<typeof context>) => definition(ctx as never) as Promise<any>;
 beforeEach(() => {
   vi.clearAllMocks(); mocks.available = true;
   vi.stubEnv('MYEVE_ENGINEERING_MODE', 'dogfood'); vi.stubEnv('VERCEL_ENV', 'preview');

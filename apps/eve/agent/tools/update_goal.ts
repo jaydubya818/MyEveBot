@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -32,7 +33,7 @@ const schema = z.object({
   reason: z.string().min(1).max(1_000).optional(),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("update_goal", defineTool({
   description:
     "Edit a durable goal or apply a legal lifecycle transition. Never mark a goal completed while its non-cancelled tasks remain incomplete.",
   inputSchema: schema,
@@ -62,4 +63,4 @@ export default defineTool({
       return updateGoal(ownerId, goalId, patch);
     });
   },
-});
+}));

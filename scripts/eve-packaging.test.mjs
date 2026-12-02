@@ -7,13 +7,13 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 
-const require = createRequire(import.meta.url);
+const require = createRequire(new URL('../apps/eve/package.json', import.meta.url));
 const manifest = JSON.parse(await readFile(new URL('../patches/eve-node-esm-compat.json', import.meta.url), 'utf8'));
 const sdk = dirname(require.resolve('eve/package.json'));
 const { createNodeEsmCompatBannerPlugin } = await import(pathToFileURL(join(sdk, manifest.files[0].path)).href);
 
 test('installed packaging module is the reviewed upstream replacement on the pinned SDK', async () => {
-  assert.equal(require('eve/package.json').version, '0.66.3');
+  assert.equal(require('eve/package.json').version, '1.0.0');
   const digest = createHash('sha256').update(await readFile(join(sdk, manifest.files[0].path))).digest('hex');
   assert.equal(digest, manifest.patchedSha256);
 });

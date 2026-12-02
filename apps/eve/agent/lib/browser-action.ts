@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import * as browserTools from "@agent-browser/eve/tools";
+import { browserDefinitions as browserTools } from "./browser-definitions.ts";
 import type { ToolContext } from "eve/tools";
 import { ActionBlocked,ActionGateway,consumeActionAuthority } from "../../lib/action-gateway.ts";
 import { toolActionRequest } from "./action-context.ts";
-import { getComputerSandbox, requireComputerCapability } from "./computer-context.ts";
+import { getComputerSandbox, provisionComputerSession, requireComputerCapability } from "./computer-context.ts";
+import { browserDomainsForUrl } from "../../lib/computer-types.ts";
 import { browserEffect } from "../../lib/browser-effect.ts";
 import { denyUnqualifiedExecutor } from "./unqualified-executor.ts";
 
@@ -14,15 +15,23 @@ export const BROWSER_ACTION_CAPABILITIES:Readonly<Record<string,string>>={
 };
 const READS=new Set(["read","get","find","snapshot","screenshot","wait_for"]);
 
-/** Shared by the static extension and dynamic Agent override; neither calls raw executors. */
-export async function executeBrowserAction<T extends keyof typeof browserTools>(name:T,input:Record<string,unknown>,ctx:ToolContext):Promise<Awaited<ReturnType<(typeof browserTools)[T]["execute"]>>> {
+export function browserDomainsForToolInput(toolName: string, input: Record<string, unknown>): string[] {
+  if (toolName === "browser__navigate" && (input.action ?? "goto") === "goto") return browserDomainsForUrl(input.url);
+  if (toolName === "browser__read" && input.url !== undefined) return browserDomainsForUrl(input.url);
+  return [];
+}
+
+/** Bind the exact browser effect and target through the canonical Action Gateway. */
+export async function executeBrowserAction<T extends keyof typeof browserTools>(name:T,input:Record<string,unknown>,ctx:ToolContext):Promise<Exclude<Awaited<ReturnType<(typeof browserTools)[T]["execute"]>>, AsyncIterable<unknown>>> {
   // A browser.click grant cannot substitute for email.send/publish/deploy/delete.
   if(browserEffect(name,input)==="unknown")return denyUnqualifiedExecutor(ctx,BROWSER_ACTION_CAPABILITIES[name]??"browser.click",{operation:name,...input,effect:"unknown"});
   const capabilityId=name==="find" && input.action!=="text"?(input.action==="fill"?"browser.type":"browser.click"):BROWSER_ACTION_CAPABILITIES[name];
   const isRead=READS.has(name) && !(name==="find" && input.action!=="text");
   if(!capabilityId)throw new ActionBlocked("denied","unsupported_browser_operation");
   if(name==="wait_for" && input.jsCondition)throw new ActionBlocked("denied","unsupported_browser_javascript");
-  if(name==="screenshot" && input.path)throw new ActionBlocked("denied","screenshot_file_target_not_qualified");
+  if(name==="screenshot" && (input.path || input.screenshotDir))throw new ActionBlocked("denied","screenshot_file_target_not_qualified");
+  const domains = browserDomainsForToolInput(`browser__${name}`, input);
+  if (domains.length > 0) await provisionComputerSession(ctx, { allowedDomains: domains });
   const {session}=await requireComputerCapability(ctx,capabilityId);
   const sandbox=await getComputerSandbox(ctx);
   if(session.sandboxId!==sandbox.id)throw new ActionBlocked("denied","browser_session_mismatch");
@@ -52,12 +61,12 @@ export async function executeBrowserAction<T extends keyof typeof browserTools>(
       await requireComputerCapability(ctx,capabilityId);
       if(!isRead && name!=="navigate" && await currentUrl()!==authorized.target.resource)throw new Error("Browser page changed");
       const {operation:_,...bound}=parameters;
-      const execute = tool.execute as (input: Record<string, unknown>, context: typeof boundCtx) => unknown;
+      const execute = tool.execute as (input: Record<string, unknown>, context: ToolContext) => unknown;
       output=await execute(bound,boundCtx);invoked=true;return output;
     },
     receipt:()=>({computerSessionId:session.id,operation:name}),
     async verify(result,target) {
-      const observation=name==="close"?null:await browserTools.snapshot.execute({compact:true,includeUrls:false,interactiveOnly:true},boundCtx);
+      const observation=name==="close"?null:await browserTools.snapshot.execute({compact:true,includeUrls:false,interactive:true},boundCtx);
       const evidenceHash=createHash("sha256").update(JSON.stringify(observation??null)).digest("hex");
       // A click returning success does not prove a purchase/email/form succeeded.
       // Preserve evidence and leave semantic mutations for explicit recovery.
@@ -67,5 +76,5 @@ export async function executeBrowserAction<T extends keyof typeof browserTools>(
     },
   },ctx.abortSignal);
   if(!invoked)throw new Error("This action already completed. Inspect its receipt; do not repeat the operation.");
-  return output as Awaited<ReturnType<(typeof browserTools)[T]["execute"]>>;
+  return output as Exclude<Awaited<ReturnType<(typeof browserTools)[T]["execute"]>>, AsyncIterable<unknown>>;
 }

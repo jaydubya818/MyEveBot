@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -26,7 +27,7 @@ const WEATHER_CODES: Record<number, string> = {
   99: "Thunderstorm with heavy hail",
 };
 
-export default defineTool({
+export default withSofieToolPolicy("get_weather", defineTool({
   description:
     "Get live current weather for a city, using Open-Meteo (no API key). Pass the city name; it is geocoded automatically.",
   inputSchema: z.object({
@@ -74,4 +75,4 @@ export default defineTool({
       windKmh: wx.current.wind_speed_10m,
     };
   },
-});
+}));

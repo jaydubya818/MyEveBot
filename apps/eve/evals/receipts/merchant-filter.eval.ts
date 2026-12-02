@@ -12,6 +12,6 @@ export default defineEval({
     });
     t.notCalledTool("delete_receipt");
     t.notCalledTool("log_receipt");
-    t.noFailedActions();
+    t.noFailedCalls();
   },
 });

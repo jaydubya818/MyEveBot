@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -5,7 +6,7 @@ import { parseAddress, searchMessages } from "../lib/agentmail";
 import { agentName } from "../lib/owner";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("search_emails", defineTool({
   approval: ownerOnly,
   description: `Full-text search across ${agentName()}'s own email: sender, recipients, subject, and message bodies, ranked by relevance. Use this to find a specific email ("the invoice from Stripe", "what did the recruiter say"). Spam and trash are excluded. Returns matches with thread ids - read the whole conversation with read_email.`,
   inputSchema: z.object({
@@ -27,4 +28,4 @@ export default defineTool({
       })),
     };
   },
-});
+}));

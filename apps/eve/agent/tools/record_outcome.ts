@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { createOutcome } from "../../lib/outcomes.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("record_outcome", defineTool({
   description: "Record the observed effectiveness of completed or attempted work. Execution success is not proof of an effective outcome. Never infer owner feedback.",
   inputSchema: z.object({
     goalId: z.string().min(1).nullable().optional(),
@@ -26,4 +27,4 @@ export default defineTool({
   async execute(input, ctx) {
     return createOutcome({ ownerId: taskOwnerFromAuth(ctx.session.auth), ...input, source: "agent" });
   },
-});
+}));

@@ -1,6 +1,7 @@
+import { exactToolDecisions } from "./eve-approvals.ts";
 import { peerDiscovery } from "../../lib/relay/peer-contract.ts";
 import type { ApprovalContext } from "eve/tools/approval";
-import type { DynamicResolveContext, ToolContext } from "eve/tools";
+import type { DynamicContext, ToolContext } from "eve/tools";
 import { z } from "zod";
 import { ActionBlocked, ActionGateway, consumeActionAuthority, consumeProviderAuthority, localAuthorityProvider, type ActionAdapter } from "../../lib/action-gateway.ts";
 import { approvalBinding, approvalRequestId, canonicalActionValue, decideApproval } from "../../lib/approvals.ts";
@@ -52,7 +53,7 @@ async function canonicalInput(input: Input, store: FederationStore, connection: 
   return { ...input, request: submissionSchema.parse(request) };
 }
 
-async function binding(ctx: Pick<DynamicResolveContext, "session">) {
+async function binding(ctx: Pick<DynamicContext, "session">) {
   relayOrigin(); // Exact true feature gate and canonical origin validation.
   const caller = ctx.session.auth.current;
   if (!caller || caller.principalType !== "user" || caller.attributes.owner !== "true"
@@ -69,7 +70,7 @@ async function binding(ctx: Pick<DynamicResolveContext, "session">) {
   return {agent, store, connection};
 }
 
-export async function federationToolAvailable(ctx: Pick<DynamicResolveContext, "session">): Promise<boolean> {
+export async function federationToolAvailable(ctx: Pick<DynamicContext, "session">): Promise<boolean> {
   try { await binding(ctx); return true; } catch { return false; }
 }
 
@@ -230,38 +231,12 @@ export async function prepareFederationApproval(ctx: ApprovalContext<Input>) {
   return rows.length === 1 ? "user-approval" as const : "denied" as const;
 }
 
-/** Read framework-generated structured decisions, never conversational prose or approvedTools. */
-export function federationApprovalResponses(messages: DynamicResolveContext["messages"]) {
-  const requests = new Map<string, {callId: string; input: Input}>();
-  const decisions: Array<{callId: string; input: Input; approved: boolean}> = [];
-  for (const message of messages) {
-    if (!Array.isArray(message.content)) continue;
-    if (message.role === "assistant") {
-      for (const part of message.content) {
-        if (part.type !== "tool-approval-request" || part.isAutomatic === true) continue;
-        const embedded = z.object({toolCall: z.object({toolCallId: z.string(), toolName: z.string(), input: z.unknown()})}).safeParse(part);
-        const call = embedded.success ? embedded.data.toolCall : message.content.find(candidate => candidate.type === "tool-call" && candidate.toolCallId === part.toolCallId);
-        if (!call || !("input" in call) || !("toolName" in call) || call.toolName !== "federation_request") continue;
-        const parsed = federationToolInput.safeParse(call.input);
-        if (parsed.success) requests.set(part.approvalId, {callId: call.toolCallId, input: parsed.data});
-      }
-    } else if (message.role === "tool") {
-      for (const part of message.content) {
-        if (part.type !== "tool-approval-response") continue;
-        const request = requests.get(part.approvalId);
-        if (request) { decisions.push({...request, approved: part.approved}); requests.delete(part.approvalId); }
-      }
-    }
-  }
-  return decisions;
-}
-
-/** Bridge the owner's native exact-call decision to canonical Action authority.
- * step.started runs after Eve resolves the durable input batch, before SDK tool
- * continuation. User messages cannot supply assistant/tool protocol parts.
- */
-export async function resolveFederationApprovals(ctx: DynamicResolveContext) {
-  const responses = federationApprovalResponses(ctx.messages);
+/** Read the exact settled Eve approval before resuming its canonical Action. */
+export async function resolveFederationApprovals(ctx: DynamicContext) {
+  const responses = exactToolDecisions(ctx.view, "federation_request").flatMap(decision => {
+    const input = federationToolInput.safeParse(decision.input);
+    return input.success ? [{ ...decision, input: input.data }] : [];
+  });
   const resolved: string[] = [];
   if (!responses.length) return resolved;
   const {agent, store, connection} = await binding(ctx);

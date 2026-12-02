@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { ownerName } from "../lib/owner";
 import { z } from "zod";
 
 import { deleteWebhook } from "../lib/webhooks-db";
 
-export default defineTool({
+export default withSofieToolPolicy("delete_webhook", defineTool({
   description: `Delete an event-trigger webhook by id (find it with list_webhooks). The URL stops working immediately; remind ${ownerName()} to remove it from the sending service too.`,
   inputSchema: z.object({
     id: z.string().min(1),
@@ -16,4 +17,4 @@ export default defineTool({
     }
     return { id: deleted.id, name: deleted.name, deleted: true };
   },
-});
+}));

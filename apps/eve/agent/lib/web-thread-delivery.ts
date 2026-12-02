@@ -1,4 +1,4 @@
-import { Client, type HandleMessageStreamEvent } from "eve/client";
+import { Client, type SessionStreamEvent } from "eve/client";
 
 import { sendPushToAll } from "../../lib/push-db";
 import { upsertThread } from "../../lib/threads-db";
@@ -39,10 +39,10 @@ export async function deliverToWebChatThread(
   message: string,
   origin: "reminder" | "webhook" | "email" = "reminder",
 ): Promise<WebChatDelivery> {
-  const client = new Client({ host: baseUrl() });
-  const { session, response } = await client.sessions.create({ message });
-  const events: HandleMessageStreamEvent[] = [];
-  for await (const event of response) events.push(event);
+  const client = new Client({ baseUrl: baseUrl() });
+  const { session, delivery } = await client.sessions.create({ message });
+  const events: SessionStreamEvent[] = [];
+  for await (const event of delivery.stream()) events.push(event);
 
   const threadId = crypto.randomUUID();
   // savedAt matches updatedAt, like the web client's own writes, so the UI's
@@ -77,15 +77,11 @@ export async function deliverToWebChatThread(
 }
 
 /** The agent's final completed message, or null when the run produced none. */
-function finalReply(events: readonly HandleMessageStreamEvent[]): string | null {
+function finalReply(events: readonly SessionStreamEvent[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
-    if (event.type !== "message.completed") continue;
-    // Text the model emits before requesting a tool call also completes as a
-    // message; only a terminal message is the reply (same rule as the
-    // framework channels' message.completed handling).
-    if (event.data.finishReason === "tool-calls") continue;
-    const message = event.data.message;
+    if (event.type !== "content.completed" || event.data.kind !== "text" || event.data.phase !== "reply") continue;
+    const message = event.data.value;
     if (typeof message === "string" && message.trim().length > 0) return message.trim();
   }
   return null;

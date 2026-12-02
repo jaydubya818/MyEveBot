@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { getComputerSessionForRuntime, requestOwnerTakeover } from "../../lib/computer-sessions.ts";
 import { computerAgent, computerOwnerId } from "../lib/computer-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("manage_computer_session", defineTool({
   description: "Pause the current Agent computer and request owner takeover for login, MFA, consent, or other sensitive input. Only the owner can resume it.",
   inputSchema: z.object({
     action: z.literal("pause_for_takeover"),
@@ -21,4 +22,4 @@ export default defineTool({
   toModelOutput(session) {
     return { type: "json", value: { id: session.id, status: session.status, expiresAt: session.expiresAt } };
   },
-});
+}));

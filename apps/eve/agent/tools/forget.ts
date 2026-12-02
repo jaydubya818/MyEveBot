@@ -1,9 +1,10 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("forget", defineTool({
   description:
     "Delete one long-term memory by its id. Use when the user asks you to forget something or a saved fact is no longer true. Find the id with search_memory or list_memories first.",
   inputSchema: z.object({
@@ -13,4 +14,4 @@ export default defineTool({
   async execute({ memoryId }, ctx) {
     return denyUnqualifiedExecutor(ctx, "tool.forget");
   },
-});
+}));

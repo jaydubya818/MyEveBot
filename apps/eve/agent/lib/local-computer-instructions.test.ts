@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import instructions from "../instructions/local-computer";
+import { resolveForSession as instructions } from "../instructions/local-computer";
 
 function resolveInstructions() {
-  const resolve = instructions.events["turn.started"]!;
-  return resolve({} as never, {session:{auth:{current:{principalId:"owner",attributes:{owner:"true"}}}}} as never);
+  return instructions({session:{auth:{current:{principalId:"owner",attributes:{owner:"true"}}}}} as never);
 }
 
 afterEach(() => vi.unstubAllEnvs());

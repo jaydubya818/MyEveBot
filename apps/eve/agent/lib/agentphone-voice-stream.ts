@@ -1,5 +1,5 @@
-import type { Session } from "eve/channels";
-import { type HandleMessageStreamEvent, isCurrentTurnBoundaryEvent } from "eve/client";
+import type { Delivery } from "eve/sessions";
+import type { SessionStreamEvent } from "eve/client";
 
 import { setPhoneCallCursor } from "./effect/agentphone";
 import { runTool } from "./effect/runtime";
@@ -123,14 +123,26 @@ export function speakable(text: string): string {
  * replay turn one from zero without it.
  */
 export async function voiceResponse(input: {
-  readonly session: Session;
+  readonly session: Delivery;
   readonly callId: string;
   readonly cursor: number;
 }): Promise<Response> {
   const { session, callId, cursor } = input;
-  const events = await session.getEventStream({ startIndex: cursor });
+  const signal = new AbortController();
+  const iterator = session.stream({ signal: signal.signal })[Symbol.asyncIterator]();
+  const events = new ReadableStream<SessionStreamEvent>({
+    async pull(controller) {
+      const next = await iterator.next();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    async cancel() {
+      signal.abort();
+      await iterator.return?.();
+    },
+  });
 
-  let consumed = 0;
+  let nextCursor = cursor;
   let spoke = false;
   let turnId: string | null = null;
   let closed = false;
@@ -145,7 +157,7 @@ export async function voiceResponse(input: {
    */
   const persistCursor = async (): Promise<void> => {
     try {
-      await runTool(setPhoneCallCursor({ callId, cursor: cursor + consumed }));
+      await runTool(setPhoneCallCursor({ callId, cursor: nextCursor }));
     } catch (error) {
       console.error(`AgentPhone voice cursor write failed for ${callId}.`, error);
     }
@@ -170,19 +182,13 @@ export async function voiceResponse(input: {
     closed = true;
     if (stallTimer !== null) clearTimeout(stallTimer);
     if (farewell !== null) controller.enqueue(encodeChunk({ text: farewell }));
-    if (abandoned) {
-      try {
-        await session.cancel(turnId === null ? undefined : { turnId });
-      } catch (error) {
-        console.error(`AgentPhone voice cancel failed for ${callId}.`, error);
-      }
-    }
+    if (abandoned) signal.abort();
     await persistCursor();
     controller.terminate();
   };
 
   const chunks = events.pipeThrough(
-    new TransformStream<HandleMessageStreamEvent, Uint8Array>({
+    new TransformStream<SessionStreamEvent, Uint8Array>({
       // Armed here, not in `transform`: a session that stalls emits no further
       // event, so a deadline checked only per-event can never fire and the
       // response would hang past the provider's webhook timeout.
@@ -194,7 +200,7 @@ export async function voiceResponse(input: {
 
       async transform(event, controller) {
         if (closed) return;
-        consumed += 1;
+        if (event.meta.endOfLine !== false) nextCursor = Math.max(nextCursor, event.meta.next ?? event.meta.position.line + 1);
         const type = event.type;
         const data = ((event as { data?: unknown }).data ?? {}) as Record<string, unknown>;
 
@@ -205,32 +211,31 @@ export async function voiceResponse(input: {
         }
         if (turnId !== null && data.turnId !== undefined && data.turnId !== turnId) return;
 
-        if (type === "actions.requested" && !spoke) {
+        if (type === "call.requested" && !spoke) {
           spoke = true;
           controller.enqueue(encodeChunk({ text: HOLDING_LINE, interim: true }));
           return;
         }
 
-        if (type === "message.completed") {
-          const message = typeof data.message === "string" ? data.message : "";
+        if (type === "content.completed" && data.kind === "text" && data.phase === "reply") {
+          const message = typeof data.value === "string" ? data.value : "";
           const text = speakable(message);
           if (text.length === 0) return;
           spoke = true;
           // Narration before a tool call keeps the turn open; the terminal
           // message is the chunk that closes it.
-          const interim = data.finishReason === "tool-calls";
-          controller.enqueue(encodeChunk(interim ? { text, interim: true } : { text }));
+          controller.enqueue(encodeChunk({ text }));
           return;
         }
 
-        if (type === "turn.failed") {
+        if (type === "turn.settled" && data.outcome === "failed") {
           await close(controller, TURN_FAILED);
           return;
         }
 
         // A parked session holds its stream open forever, so the turn boundary
         // is what ends the HTTP response.
-        if (isCurrentTurnBoundaryEvent(event)) {
+        if (event.type === "turn.settled" || event.type === "turn.paused") {
           await close(controller, spoke ? null : NOTHING_HEARD);
         }
       },

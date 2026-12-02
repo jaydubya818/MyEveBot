@@ -105,9 +105,8 @@ export interface ThreadSearchResult {
 
 /**
  * Case-insensitive full-text search over thread titles and message content.
- * Message text is extracted from the persisted event log (user messages ride
- * in `message.received`, assistant replies in `message.completed`), so this
- * is a scan — fine at personal-assistant thread counts.
+ * Read both Eve 1.0 deliveries/replies and pre-upgrade messages from the saved
+ * event log. Limit the scan to the authenticated owner's threads.
  */
 export async function searchThreads(ownerId: string, query: string, limit: number): Promise<ThreadSearchResult[]> {
   await ensureTable();
@@ -117,9 +116,26 @@ export async function searchThreads(ownerId: string, query: string, limit: numbe
     SELECT id, title, updated_at, body FROM (
       SELECT id, title, updated_at,
         coalesce(
-          (SELECT string_agg(event->'data'->>'message', E'\n')
-             FROM jsonb_array_elements(chat->'events') AS event
-            WHERE event->>'type' IN ('message.received', 'message.completed')),
+          (SELECT string_agg(
+             CASE
+               WHEN event->>'type' = 'delivery.consumed' THEN
+                 (SELECT string_agg(part->>'text', '' ORDER BY part_index)
+                    FROM jsonb_array_elements(
+                      CASE WHEN jsonb_typeof(event->'data'->'parts') = 'array' THEN event->'data'->'parts' ELSE '[]'::jsonb END
+                    ) WITH ORDINALITY AS parts(part, part_index)
+                   WHERE part->>'kind' = 'text')
+               WHEN event->>'type' = 'content.completed'
+                 AND event->'data'->>'kind' = 'text'
+                 AND event->'data'->>'phase' = 'reply'
+                 AND jsonb_typeof(event->'data'->'value') = 'string'
+                 THEN event->'data'->>'value'
+               WHEN event->>'type' = 'message.completed'
+                 OR (event->>'type' = 'message.received' AND event->'data'->>'kind' IS DISTINCT FROM 'execution.background_task')
+                 THEN event->'data'->>'message'
+             END, E'\n' ORDER BY event_index)
+             FROM jsonb_array_elements(
+               CASE WHEN jsonb_typeof(chat->'events') = 'array' THEN chat->'events' ELSE '[]'::jsonb END
+             ) WITH ORDINALITY AS events(event, event_index)),
           ''
         ) AS body
       FROM web_chat_threads

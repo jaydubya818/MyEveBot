@@ -88,6 +88,7 @@ export const CORE_PRUNABLE_FILES = [
   "agent/tools/engineering_work.test.ts",
   "agent/tools/beta-tool-activation.test.ts",
   "agent/tools/bash.ts",
+  "agent/tools/edit_file.ts",
   "agent/tools/ask_question.ts",
   "agent/tools/discover_capabilities.ts",
   "agent/tools/show_capabilities.ts",

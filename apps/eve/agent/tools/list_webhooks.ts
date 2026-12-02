@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { ownerName } from "../lib/owner";
 import { z } from "zod";
 
 import { listWebhooks, webhookUrl } from "../lib/webhooks-db";
 
-export default defineTool({
+export default withSofieToolPolicy("list_webhooks", defineTool({
   description: `List event-trigger webhooks: id, name, stored instruction, URL, and fire stats. Use when ${ownerName()} asks what triggers exist, needs a hook's URL again, or wants an id to delete.`,
   inputSchema: z.object({}),
   async execute() {
@@ -21,4 +22,4 @@ export default defineTool({
       })),
     };
   },
-});
+}));

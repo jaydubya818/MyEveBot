@@ -45,7 +45,7 @@ import {
   toolPhrase,
   transcriptWindow,
 } from "@/lib/voice/bridge";
-import type { InputRequest } from "eve/client";
+import type { InputRequest } from "@/lib/voice/bridge";
 import type { DispatchResult } from "@/lib/voice/dispatch";
 import { SofieDispatcher } from "@/lib/voice/dispatch";
 import { RealtimeVoiceSession } from "@/lib/voice/realtime";

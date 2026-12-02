@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -7,7 +8,7 @@ import { toolActionRequest } from "../lib/action-context.ts";
 import { agentName,ownerName } from "../lib/owner";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("send_email", defineTool({
   approval: ownerOnly,
   description: `Send an email from ${agentName()}'s own address. This is a real email to a real person, sent as you (not as ${ownerName()}) - say exactly who you're writing to and what you'll say, and get a yes from ${ownerName()} first. Plain text unless HTML actually helps. To answer an existing conversation use reply_to_email instead, so it threads properly.`,
   inputSchema: z.object({
@@ -35,4 +36,4 @@ export default defineTool({
       throw error;
     }
   },
-});
+}));

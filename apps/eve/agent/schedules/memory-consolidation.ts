@@ -5,7 +5,7 @@ import { ownerName } from "../lib/owner";
 // Nightly review preserves source history. It cannot qualify learned behavior.
 export default defineSchedule({
   cron: "15 8 * * *",
-  markdown: `
+  content: `
 Nightly memory consolidation. Review your long-term memory about ${ownerName()} and
 tidy it. Work only through list_memories, remember, and forget; do not
 message anyone.

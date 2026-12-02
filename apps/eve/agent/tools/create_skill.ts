@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { ownerName } from "../lib/owner";
 import { ownerOnly } from "../lib/owner-gate";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("create_skill", defineTool({
   approval: ownerOnly,
   description:
     "Create or update a reusable skill: a named procedure you will follow in future conversations. Use when the user describes a repeatable workflow, routine, or format they want you to apply again later (e.g. how to run their weekly review). Saving with an existing name overwrites that skill. The skill takes effect in new conversations from then on.",
@@ -31,4 +32,4 @@ export default defineTool({
   async execute(input, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.create_skill");
   },
-});
+}));

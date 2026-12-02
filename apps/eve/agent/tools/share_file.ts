@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { ownerName } from "../lib/owner";
@@ -9,7 +10,7 @@ import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
-export default defineTool({
+export default withSofieToolPolicy("share_file", defineTool({
   description: `Share a file from your sandbox with ${ownerName()}: upload it to file storage and return a public download URL. Use this whenever you create a file they should receive (a report, CSV export, image, PDF, zip) instead of pasting its contents into chat. Give them the returned URL as a markdown link.`,
   inputSchema: z.object({
     path: z
@@ -24,4 +25,4 @@ export default defineTool({
   async execute({ path, contentType }, ctx) {
     return denyUnqualifiedExecutor(ctx, "tool.share_file");
   },
-});
+}));
