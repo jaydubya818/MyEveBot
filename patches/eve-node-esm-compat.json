@@ -1,21 +1,19 @@
 {
   "package": "eve",
-  "version": "0.66.3",
+  "version": "1.0.0",
   "replacement": "patches/eve-node-esm-compat/node-esm-compat-banner.js",
-  "patchedSha256": "517c5f4df18110a6f8e78b4f85787bb092f5a754755c9e5493150e68fb986cb7",
+  "patchedSha256": "4e9618f6b02ddfd6902b42a02f1607b66f6dc3d3573af63e072c7ee11d44208c",
   "source": {
-    "version": "0.70.1",
-    "commit": "dc50f62df36f839f1ff699cb9ada1d3d791c0432",
-    "url": "https://github.com/vercel/eve/commit/dc50f62df36f839f1ff699cb9ada1d3d791c0432",
+    "version": "1.0.0",
     "publishedFile": "dist/src/internal/node-esm-compat-banner.js",
     "license": "Apache-2.0",
-    "publishedSha256": "15584cf4ccffe3af6e653467eabcab4035068ed95a9335a37907dbbc0bed3e58"
+    "publishedSha256": "69bc3718d69017220fd39ff53ba86b535c74232aa88bad770124ec67b846791f"
   },
   "scope": "Published upstream compatibility-banner module only; no runtime/channel/auth/task API upgrade",
   "files": [
     {
       "path": "dist/src/internal/node-esm-compat-banner.js",
-      "upstreamSha256": "6b85c7b0476eefbbfa197fa14f4598b950fcd1f5d98666d16390bf75037e0a3a"
+      "upstreamSha256": "69bc3718d69017220fd39ff53ba86b535c74232aa88bad770124ec67b846791f"
     }
   ],
   "kind": "packaging",

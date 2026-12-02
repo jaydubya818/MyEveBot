@@ -7,9 +7,7 @@ import { setTimeout } from "node:timers/promises";
 const usage = { inputTokens: { total: 12, noCache: 12, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
 export default defineAgent({
   build: { externalDependencies: ["@remotion/bundler", "@remotion/renderer", "heif2jpeg"] },
-  model: defineDynamic({ events: {
-    "turn.started": () => ({ model: "openai/gpt-4o", modelContextWindowTokens: 128000 }),
-    "step.started": () => ({ modelContextWindowTokens: 128000, model: new MockLanguageModelV4({
+  model: defineDynamic(() => ({ modelContextWindowTokens: 128000, model: new MockLanguageModelV4({
       modelId: "migration-fixture",
       doStream: async ({ prompt, abortSignal }) => {
         const last = prompt.at(-1);
@@ -31,6 +29,5 @@ export default defineAgent({
           { type: "finish", finishReason: { unified: name ? "tool-calls" : "stop", raw: name ? "tool_calls" : "stop" }, usage },
         ]) };
       },
-    }) }),
-  } }),
+    }) })),
 });

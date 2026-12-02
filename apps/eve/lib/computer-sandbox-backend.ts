@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
 import { Sandbox } from "@vercel/sandbox";
-import { defineSandboxProvider, type SandboxProviderHandle } from "eve/sandbox/provider";
-import type { SandboxSession, SandboxNetworkPolicy, SandboxSpawnOptions, SandboxProcess } from "eve/sandbox";
+import { defineSandboxProvider, type SandboxConnection } from "eve/sandbox/provider";
+import type { SandboxNetworkPolicy, SandboxProcess } from "eve/sandbox";
 import { consumeComputerProvisionAuthority, type AuthorizedAction } from "./action-gateway.ts";
 import type { Preparation } from "./computer-template-lifecycle.ts";
 import { computerProviderCredentials } from "./computer-template-vercel.ts";
@@ -25,64 +25,75 @@ export async function bindPreparedComputer(ownerId: string, sessionId: string, r
     provisionId: grant.authority.authorityId, preparationId: grant.preparation.id, snapshotId: grant.preparation.templateId });
   return grant.resource;
 }
-async function bytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> { return new Uint8Array(await new Response(stream).arrayBuffer()); }
-export interface ComputerSandboxSession extends SandboxSession {
+type ComputerExtensions = {
   readonly id: string;
   setNetworkPolicy(policy: SandboxNetworkPolicy): Promise<void>;
-}
-function sessionHandle(sandbox: Sandbox, row: ComputerResource): ComputerSandboxSession {
-  const resolvePath = (path: string) => path.startsWith("/") ? path : `/workspace/${path}`;
-  // Execution authorization remains in the ordinary action adapters. This check also
-  // fences cached framework handles immediately when lifecycle termination begins.
-  async function active() {
-    const store = new ComputerResourceStore();
-    if (!await store.executable(row)) throw new Error("Computer resource is no longer executable.");
+};
+
+function computerConnection(sandbox: Sandbox, row: ComputerResource): SandboxConnection<ComputerExtensions> {
+  async function active(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (!await new ComputerResourceStore().executable(row)) throw new Error("Computer resource is no longer executable.");
+    signal?.throwIfAborted();
   }
-  // This provider has no writable stdin transport. Model the unsupported overload
-  // as rejection, never fabricate a stream or start a command before rejecting.
-  function spawn(options: SandboxSpawnOptions & { stdin: true }): Promise<never>;
-  function spawn(options: SandboxSpawnOptions): Promise<SandboxProcess>;
-  async function spawn(options: SandboxSpawnOptions): Promise<SandboxProcess> {
-    if ("stdin" in options && options.stdin === true) throw new Error("Computer sandbox does not support writable stdin.");
+  const setNetworkPolicy = async (policy: SandboxNetworkPolicy) => {
     await active();
-    const command = await sandbox.runCommand({ cmd: "bash", args: ["-lc",options.command], cwd: options.workingDirectory ?? "/workspace",
-      detached: true, env: options.env, signal: options.abortSignal });
-    const encoder = new TextEncoder();
-    let out!: ReadableStreamDefaultController<Uint8Array>, err!: ReadableStreamDefaultController<Uint8Array>;
-    const stdout = new ReadableStream<Uint8Array>({ start(controller) { out=controller; } });
-    const stderr = new ReadableStream<Uint8Array>({ start(controller) { err=controller; } });
-    const logs = (async () => { try { for await (const chunk of command.logs()) (chunk.stream === "stdout" ? out : err).enqueue(encoder.encode(chunk.data)); out.close(); err.close(); }
-      catch (error) { out.error(error); err.error(error); throw error; } })();
-    void logs.catch(() => {});
-    return { stdout, stderr, async wait() { const result=await command.wait(); await logs; return {exitCode:result.exitCode}; }, async kill() { await command.kill(); } };
-  }
-  const session: ComputerSandboxSession = {
-    id: row.resource_name, resolvePath,
-    async run(options) {
-      const process = await session.spawn(options);
-      const [stdout,stderr,result] = await Promise.all([bytes(process.stdout),bytes(process.stderr),process.wait()]);
-      return { stdout: new TextDecoder().decode(stdout), stderr: new TextDecoder().decode(stderr), exitCode: result.exitCode };
+    if (typeof policy === "string") return void await sandbox.update({ networkPolicy: policy });
+    if (policy.allow && !Array.isArray(policy.allow)) throw new Error("Unsupported Computer network rule.");
+    await sandbox.update({
+      networkPolicy: {
+        allow: policy.allow ? [...(policy.allow as readonly string[])] : undefined,
+        subnets: policy.subnets && { allow: policy.subnets.allow && [...policy.subnets.allow], deny: policy.subnets.deny && [...policy.subnets.deny] },
+      },
+    });
+  };
+  return {
+    workspaceRoot: "/workspace",
+    extensions: { id: row.resource_name, setNetworkPolicy },
+    async spawn(options): Promise<SandboxProcess> {
+      if (options.stdin) throw new Error("Computer sandbox does not support writable stdin.");
+      await active(options.signal);
+      const command = await sandbox.runCommand({ cmd: "bash", args: ["-lc", options.command],
+        cwd: options.workingDirectory, detached: true, env: { ...options.env }, signal: options.signal });
+      const encoder = new TextEncoder();
+      let out!: ReadableStreamDefaultController<Uint8Array>, err!: ReadableStreamDefaultController<Uint8Array>;
+      const stdout = new ReadableStream<Uint8Array>({ start(controller) { out = controller; } });
+      const stderr = new ReadableStream<Uint8Array>({ start(controller) { err = controller; } });
+      const kill = () => command.kill();
+      const abort = () => { void kill().catch(() => {}); };
+      options.signal?.addEventListener("abort", abort, { once: true });
+      if (options.signal?.aborted) abort();
+      const logs = (async () => {
+        try {
+          for await (const chunk of command.logs()) (chunk.stream === "stdout" ? out : err).enqueue(encoder.encode(chunk.data));
+          out.close();
+          err.close();
+        } catch (error) {
+          out.error(error);
+          err.error(error);
+          throw error;
+        } finally {
+          options.signal?.removeEventListener("abort", abort);
+        }
+      })();
+      void logs.catch(() => {});
+      return { stdout, stderr, kill, async wait() { const result = await command.wait(); await logs; return { exitCode: result.exitCode }; } };
     },
-    spawn,
-    async readFile(options) {
-      await active(); const stream = await sandbox.readFile({path:resolvePath(options.path)});
+    async readFile({ path, signal }) {
+      await active(signal);
+      const stream = await sandbox.readFile({ path });
       return stream ? Readable.toWeb(stream as Readable) as ReadableStream<Uint8Array> : null;
     },
-    async readBinaryFile(options) { const stream=await session.readFile(options); return stream ? bytes(stream) : null; },
-    async readTextFile(options) {
-      for (const value of [options.startLine,options.endLine]) if (value !== undefined && (!Number.isInteger(value) || value < 1)) throw new Error("Line numbers must be positive integers.");
-      if (options.startLine && options.endLine && options.startLine>options.endLine) throw new Error("Invalid line range.");
-      const data=await session.readBinaryFile(options); if (!data) return null;
-      const text=Buffer.from(data).toString((options.encoding ?? "utf8") as BufferEncoding);
-      return options.startLine || options.endLine ? (text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []).slice((options.startLine??1)-1,options.endLine).join("") : text;
+    async writeFiles({ files, signal }) {
+      await active(signal);
+      await sandbox.writeFiles(files.map(({ path, content }) => ({ path, content: Buffer.from(content) })));
     },
-    async writeFile(options) { await active(); await sandbox.writeFiles([{path:resolvePath(options.path),content:Buffer.from(await bytes(options.content))}]); },
-    async writeBinaryFile(options) { await active(); await sandbox.writeFiles([{path:resolvePath(options.path),content:Buffer.from(options.content)}]); },
-    async writeTextFile(options) { await session.writeBinaryFile({...options,content:Buffer.from(options.content,(options.encoding ?? "utf8") as BufferEncoding)}); },
-    async removePath(options) { await active(); await sandbox.fs.rm(resolvePath(options.path),{force:options.force,recursive:options.recursive,signal:options.abortSignal}); },
-    async setNetworkPolicy(networkPolicy) { await active(); await sandbox.update({networkPolicy}); },
+    async removePath({ path, signal, force, recursive }) {
+      await active(signal);
+      await sandbox.fs.rm(path, { force, recursive, signal });
+    },
+    async stop() { throw new Error("Stop Computers through the governed Computer lifecycle."); },
   };
-  return session;
 }
 type ComputerOpenOptions = { networkPolicy?: SandboxNetworkPolicy };
 type ComputerArtifact = { files: { path: string; base64: string }[] };
@@ -101,8 +112,7 @@ export const computerSandboxBackend = {
       if (!await store.executable(row)) throw new Error("Computer reconnect is fenced.");
       const sandbox=await findOwnedComputer(row);
       if (!sandbox || sandbox.status !== "running") throw new Error("Computer resource is not running.");
-      const session=sessionHandle(sandbox,row);
-      return {session,useSessionFn:async (options?: ComputerOpenOptions)=>{if(options?.networkPolicy) await session.setNetworkPolicy(options.networkPolicy);return session;},captureState:async()=>({backendName:"myeve-computer-v1",sessionKey:input.sessionKey,metadata:{lifecycleId:row.id}}),shutdown:async()=>{}};
+      return { connection: computerConnection(sandbox, row), state: { lifecycleId: row.id } };
     }
     if (!grant || grant.consumed || !grant.resource || grant.preparation.state !== "READY"
       || grant.authority.signal?.aborted || Date.now()>=grant.authority.expiresAt) throw new ComputerSandboxAuthorityRequired();
@@ -123,54 +133,49 @@ export const computerSandboxBackend = {
     assertOwnedComputer(sandbox,row);
     await grant.revalidate();
     row = await store.activate(row,sandbox.currentSession().sessionId);
-    const session = sessionHandle(sandbox,row);
-    return { session, useSessionFn:async (options?: ComputerOpenOptions)=>{if(options?.networkPolicy) await session.setNetworkPolicy(options.networkPolicy);return session;},
-      async captureState() { return { backendName:"myeve-computer-v1",sessionKey:input.sessionKey,metadata:{lifecycleId:row.id} }; },
-      async shutdown() { /* Durable timeout/recovery owns termination; shutdown grants no provider authority. */ },
-    };
+    return { connection: computerConnection(sandbox, row), state: { lifecycleId: row.id } };
   },
 };
 
-
-function providerHandle(sandbox: ComputerSandboxSession): SandboxProviderHandle<ComputerSandboxSession> {
-  return {
-    sandbox,
-    async onRuntimeShutdown() { /* Durable resource cleanup owns termination. */ },
-    async onSessionStop() { throw new Error("Stop Computers through the governed Computer lifecycle."); },
-    async onSessionDelete() { throw new Error("Delete Computers through the governed Computer lifecycle."); },
-  };
-}
-
-// Build preparation is metadata-only. The Action Gateway prepares and authorizes
-// each live Computer before this provider can provision or reconnect it.
-export const ComputerSandbox = defineSandboxProvider<undefined, ComputerOpenOptions, ComputerArtifact, { lifecycleId: string }, ComputerSandboxSession>({
+export const ComputerSandbox = defineSandboxProvider<{}, ComputerOpenOptions, ComputerArtifact, { lifecycleId: string }, ComputerExtensions>({
   name: "myeve-computer-v1",
   environment() {
     return {
       async prepare(ctx) {
-        return { files: [ctx.resources.workspace, ctx.resources.skills].flatMap(tree => tree
-          ? tree.files.map(file => ({ path: `${tree.targetPath}/${file.relativePath}`, base64: Buffer.from(file.content).toString("base64") }))
-          : []) };
+        const paths = await ctx.files.list();
+        const files = await Promise.all(paths.map(async path => ({
+          path, base64: Buffer.from(await ctx.files.read(path)).toString("base64"),
+        })));
+        return { files };
       },
       async start(ctx, options, artifact) {
         const opened = await computerSandboxBackend.create({ sessionKey: ctx.session.id });
-        const sandbox = await opened.useSessionFn(options);
-        // Authored workspace seeds and skills are immutable build inputs. Copy
-        // them only into a newly authorized Computer, never over resumed state.
+        const { connection } = opened;
+        if (options?.networkPolicy) await connection.extensions!.setNetworkPolicy(options.networkPolicy);
         if (artifact.files.length) {
-          const home = await sandbox.run({ command: 'printf "%s" "$HOME"' });
-          if (home.exitCode !== 0 || !home.stdout.startsWith("/")) throw new Error("Computer home directory is unavailable.");
-          for (const file of artifact.files) {
-            const path = file.path.replace(/^\$HOME(?=\/)/, home.stdout);
-            await sandbox.writeBinaryFile({ path, content: Buffer.from(file.base64, "base64") });
+          const workspace = artifact.files.filter(file => file.path.startsWith("workspace/")).map(file => ({
+            path: `/${file.path}`, content: Buffer.from(file.base64, "base64"),
+          }));
+          const skills = artifact.files.filter(file => file.path.startsWith("skills/"));
+          if (skills.length) {
+            const process = await connection.spawn({ command: 'printf "%s" "$HOME"', env: {}, workingDirectory: "/workspace" });
+            const [home, , exit] = await Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text(), process.wait()]);
+            if (exit.exitCode !== 0 || !home.startsWith("/")) throw new Error("Computer home directory is unavailable.");
+            for (const file of skills) {
+              workspace.push({ path: `${home}/.agents/${file.path}`, content: Buffer.from(file.base64, "base64") });
+            }
           }
+          if (workspace.length) await connection.writeFiles({ files: workspace });
         }
-        const state = await opened.captureState();
-        return { handle: providerHandle(sandbox), state: state.metadata };
+        return opened;
       },
       async resume(ctx, _artifact, state) {
         const opened = await computerSandboxBackend.create({ sessionKey: ctx.session.id, existingMetadata: state });
-        return providerHandle(opened.session);
+        return opened.connection;
+      },
+      async onSessionEnd(_ctx, _state, { reason }) {
+        if (reason === "deleted") throw new Error("Delete Computers through the governed Computer lifecycle.");
+        // Durable resource cleanup owns termination even when the chat ends.
       },
     };
   },

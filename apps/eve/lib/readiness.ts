@@ -193,7 +193,7 @@ export async function getReadinessReport(options?: { fresh?: boolean }): Promise
       browserBase,
       async () => {
         const browserTools = await import("@agent-browser/eve/tools");
-        if (!browserTools.navigate || !browserTools.read || !browserTools.snapshot) {
+        if (!browserTools.open || !browserTools.read || !browserTools.snapshot) {
           throw new Error("Browser tools are incomplete.");
         }
       },

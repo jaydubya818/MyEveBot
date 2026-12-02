@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import {defineTool} from "eve/tools";
 import {webFetch} from "eve/tools/web_fetch";
 import {ownerRuntimeFromAuth,resolveOwnerRuntime} from "../../lib/relay/owner/runtime.ts";
@@ -5,7 +6,7 @@ import {effectiveCapability,getAgent} from "../../lib/agents.ts";
 
 // Preserve Eve's public-network DNS, redirect and response-size protections.
 // The owner-channel adapter only adds canonical authority at execution time.
-export default defineTool({
+export default withSofieToolPolicy("web_fetch", defineTool({
   ...webFetch,
   async *execute(input,ctx){
     const claim=ownerRuntimeFromAuth(ctx.session.auth);
@@ -19,4 +20,4 @@ export default defineTool({
     if (Symbol.asyncIterator in result) yield* result;
     else yield result;
   },
-});
+}));

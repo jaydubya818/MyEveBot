@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -9,7 +10,7 @@ function telegramChatId(attributes: Record<string, unknown>): string | null {
   return chatId === undefined || chatId === null ? null : String(chatId);
 }
 
-export default defineTool({
+export default withSofieToolPolicy("create_webhook", defineTool({
   description: `Create an event trigger: a webhook URL that wakes you when an external service POSTs to it (deploy failed, form submitted, payment received, email rule matched). You receive the payload, follow the stored instruction, and message ${ownerName()}. Give them the returned URL to paste into the service.`,
   inputSchema: z.object({
     name: z
@@ -42,4 +43,4 @@ export default defineTool({
       note: "Anyone with this URL can trigger the hook; treat it like a password.",
     };
   },
-});
+}));

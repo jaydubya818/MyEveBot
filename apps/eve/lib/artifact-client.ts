@@ -1,4 +1,4 @@
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "./eve-chat-history";
 
 import type {
   ArtifactComment,
@@ -51,7 +51,7 @@ function isArtifactTool(toolName: string): boolean {
 }
 
 export function artifactChangeFromStreamEvent(
-  event: HandleMessageStreamEvent,
+  event: SavedChatEvent,
 ): ArtifactChange | null {
   if (
     event.type !== "action.result" ||

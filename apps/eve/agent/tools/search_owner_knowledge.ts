@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { memoryAccessForTool } from "../lib/memory-tool-context";
 import { OWNER_KNOWLEDGE_TYPES, searchOwnerKnowledge } from "../../lib/owner-knowledge";
 
-export default defineTool({
+export default withSofieToolPolicy("search_owner_knowledge", defineTool({
   description: "Search the current owner's canonical Memory and Knowledge records while preserving type, scope, status, and provenance metadata. Private Memory outside this Agent's execution scope is never returned.",
   inputSchema: z.object({
     query: z.string().max(200).optional(),
@@ -20,4 +21,4 @@ export default defineTool({
     const executionScope = await memoryAccessForTool(ctx);
     return searchOwnerKnowledge(executionScope.ownerId, { ...input, executionScope });
   },
-});
+}));

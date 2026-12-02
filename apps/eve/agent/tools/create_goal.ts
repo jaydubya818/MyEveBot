@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { createGoal } from "../../lib/goals.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 import { ownerName } from "../lib/owner.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("create_goal", defineTool({
   description: `Create a durable owner goal. Use this when ${ownerName()} expresses an outcome worth tracking across sessions. After creation, add the active plan, milestones, and concrete tasks with manage_goal_structure and manage_goal_task. Pass the current webThreadId from client context when available.`,
   inputSchema: z.object({
     title: z.string().min(1).max(200),
@@ -31,4 +32,4 @@ export default defineTool({
       });
     });
   },
-});
+}));

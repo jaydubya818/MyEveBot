@@ -1,9 +1,10 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { memoryStore } from "../lib/memory-store";
 import { memoryAccessForTool } from "../lib/memory-tool-context";
 
-export default defineTool({
+export default withSofieToolPolicy("search_memory", defineTool({
   description:
     "Search long-term memory for saved facts and past context relevant to a query. Use when the user references something not covered by the memory profile injected into this turn.",
   inputSchema: z.object({
@@ -13,4 +14,4 @@ export default defineTool({
     const results = await memoryStore.search(query, await memoryAccessForTool(ctx));
     return { results };
   },
-});
+}));

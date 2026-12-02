@@ -3,7 +3,7 @@ import { defineInstructions } from "eve/instructions";
 import { ownerName } from "../lib/owner.ts";
 
 export default defineInstructions({
-  markdown: `
+  content: `
 ## Goal operating system
 
 Use durable goals when ${ownerName()} asks to pursue, plan, track, or complete a meaningful outcome across turns. Do not turn passing ideas or ordinary one-step requests into goals without a clear signal that they should persist.

@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { bash } from "eve/tools/bash";
 
 import { isAllowedTerminalCommand } from "../../lib/computer-types.ts";
 import { getComputerSandbox, requireComputerCapability } from "../lib/computer-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("bash", defineTool({
   inputSchema: bash.inputSchema,
   description: "Run one bounded, read-only diagnostic command in the active Agent computer sandbox. Supported commands: pwd, ls, wc, head, tail, sort, and uniq. Shell operators, expansion, scripts, and network clients are denied.",
   async execute(input, ctx) {
@@ -18,7 +19,7 @@ export default defineTool({
     const timeout = AbortSignal.timeout(session.resourceLimits.terminalTimeoutSeconds * 1000);
     return (await getComputerSandbox(ctx)).run({
       command,
-      abortSignal: AbortSignal.any([ctx.abortSignal, timeout]),
+      signal: AbortSignal.any([ctx.abortSignal, timeout]),
     });
   },
-});
+}));

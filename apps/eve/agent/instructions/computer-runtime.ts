@@ -1,6 +1,6 @@
 import { optionalDeploymentInstructions } from "../lib/optional-deployment-instructions.ts";
 
-export default optionalDeploymentInstructions({ markdown: `
+export default optionalDeploymentInstructions({ content: `
 # Agent Computer
 
 Choose the lightest tool that can finish the job:

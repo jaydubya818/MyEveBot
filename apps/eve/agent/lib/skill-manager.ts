@@ -136,7 +136,7 @@ export async function assignedSkillPackages(
     if (packaged !== undefined) {
       definitions[name] = {
         description: packaged.description,
-        markdown: packaged.markdown,
+        content: packaged.markdown,
         files: Object.fromEntries(
           Object.entries(packaged.files).map(([path, content]) => [
             path,
@@ -152,7 +152,7 @@ export async function assignedSkillPackages(
       if (!assigned.has(saved.name)) continue;
       definitions[saved.name] = {
         description: saved.description,
-        markdown: saved.markdown,
+        content: saved.markdown,
       };
     }
   } catch {

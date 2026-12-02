@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { assertExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import { z } from "zod";
 import { memoryAccessForTool } from "../lib/memory-tool-context";
 import { inspectOwnerKnowledge } from "../../lib/owner-knowledge";
 
-export default defineTool({
+export default withSofieToolPolicy("inspect_owner_knowledge", defineTool({
   description:
     "Inspect one canonical Memory or Knowledge record, including its scope, source, provenance, status, and correction history. Private Memory outside this Agent's execution scope is never returned.",
   inputSchema: z.object({
@@ -24,4 +25,4 @@ export default defineTool({
       ),
     };
   },
-});
+}));

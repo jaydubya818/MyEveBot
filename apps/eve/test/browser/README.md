@@ -39,7 +39,7 @@ The Agent retrieval check proves authorized content readback and the canonical
 file identity/bytes in the intercepted Agent request. A grounded model answer is
 still a separate, unqualified gate.
 
-## Eve 0.66 durable-session qualification
+## Eve 1.0 durable-session qualification
 
 Run `eve-session.spec.cjs` only against an **isolated source copy**, using the
 same disposable database and `local-server.cjs` transport. Copy
@@ -67,3 +67,29 @@ fetch and parses Neon's derived API hostname before the test adapter runs.
 Existing schema upgrade suites have their own explicit loopback database guards.
 The mobile test warms routes to avoid development Fast Refresh replacing a
 page between taps, and tolerates asynchronous count badges in Manage labels.
+
+## Sofie Plan to verified Results
+
+The owner journey and hosted preview suites use disposable PostgreSQL and
+fixture transports. They exercise the Eve model selector and exact Confirm,
+then the signed verifier and private preview contracts. The fixtures replace
+external Relay, MissionControl, Factory, model, and storage calls.
+
+Use the authenticated browser fixture above with `MYEVE_SESSION_FIXTURE=1`.
+Set `SOFIE_RESULTS_BROWSER_FIXTURE` to its loopback origin to have Chromium
+open the signed fixture artifact from Sofie's Results UI.
+
+From the repository root, with `SOFIE_TEST_PG` pointing to the disposable
+loopback admin database, run:
+
+```sh
+MYEVE_ISOLATED_COHORT_TEST_DATABASE="$SOFIE_TEST_PG" node --import tsx --test \
+  apps/eve/test/private-beta-owner-journey.integration.mjs \
+  apps/eve/test/qualification-runtime-ports.integration.mjs
+
+MAILBOX_TEST_DATABASE_URL="$SOFIE_TEST_PG" \
+MYEVE_EXTERNAL_ALPHA_TEST_DATABASE="$SOFIE_TEST_PG" \
+SOFIE_RESULTS_BROWSER_FIXTURE="http://127.0.0.1:3273" \
+npm test --workspace eve-agent -- lib/qualification/hosted-journey.integration.test.ts \
+  lib/qualification/hosted-confirmation.integration.test.ts --testTimeout 45000
+```

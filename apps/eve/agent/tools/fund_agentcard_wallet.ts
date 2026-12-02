@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { Effect,Schema } from "effect";
 import { defineTool } from "eve/tools";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -14,7 +15,7 @@ const Input = Schema.Struct({
   ),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("fund_agentcard_wallet", defineTool({
   approval: ownerOnly,
   description:
     "Create a hosted Agentcard wallet-funding link as the fallback when card attachment is ineligible or unavailable. This does not charge by itself; send the returned URL to the owner, then create_card over Agentcard MCP after funding completes.",
@@ -22,4 +23,4 @@ export default defineTool({
   async execute({ amount_cents, payment_method }, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.fund_agentcard_wallet");
   },
-});
+}));

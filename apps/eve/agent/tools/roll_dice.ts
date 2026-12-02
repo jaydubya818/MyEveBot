@@ -1,7 +1,8 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
-export default defineTool({
+export default withSofieToolPolicy("roll_dice", defineTool({
   description:
     "Roll one or more dice. Use for games, random picks, or whenever chance is called for.",
   inputSchema: z.object({
@@ -19,4 +20,4 @@ export default defineTool({
       dice: `${count}d${sides}`,
     };
   },
-});
+}));

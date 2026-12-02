@@ -154,29 +154,25 @@ function isVoiceTurn(messages: readonly { content: unknown }[]): boolean {
 // chat basic auth, local dev, the eve TUI) reaches the markdown-capable web
 // surface - unless the turn arrived by voice, which is spoken aloud instead
 // of rendered.
-export default defineDynamic({
-  events: {
-    "turn.started": (_event, ctx) => {
-      const auth = ctx.session.auth.current;
-      const authenticator = auth?.authenticator ?? "";
-      if (authenticator === "telegram-webhook") {
-        return defineInstructions({ markdown: TELEGRAM_NOTE });
-      }
-      if (authenticator === "imessage-router") {
-        const isGroup = auth?.attributes?.chat === "group";
-        return defineInstructions({ markdown: isGroup ? IMESSAGE_GROUP_NOTE : IMESSAGE_NOTE });
-      }
-      // Slack before voice: Slack has its own authenticator, so a Slack turn
-      // is never a voice turn, and the voice check reads the web channel's
-      // client context.
-      if (authenticator === "slack") {
-        const isDirectMessage = auth?.attributes?.chat === "dm";
-        return defineInstructions({ markdown: isDirectMessage ? SLACK_DM_NOTE : SLACK_CHANNEL_NOTE });
-      }
-      if (isVoiceTurn(ctx.messages)) {
-        return defineInstructions({ markdown: VOICE_NOTE });
-      }
-      return defineInstructions({ markdown: WEB_NOTE });
-    },
-  },
+export default defineDynamic(async (ctx) => {
+  const auth = ctx.session.auth.current;
+  const authenticator = auth?.authenticator ?? "";
+  if (authenticator === "telegram-webhook") {
+    return defineInstructions({ content: TELEGRAM_NOTE });
+  }
+  if (authenticator === "imessage-router") {
+    const isGroup = auth?.attributes?.chat === "group";
+    return defineInstructions({ content: isGroup ? IMESSAGE_GROUP_NOTE : IMESSAGE_NOTE });
+  }
+  // Slack before voice: Slack has its own authenticator, so a Slack turn
+  // is never a voice turn, and the voice check reads the web channel's
+  // client context.
+  if (authenticator === "slack") {
+    const isDirectMessage = auth?.attributes?.chat === "dm";
+    return defineInstructions({ content: isDirectMessage ? SLACK_DM_NOTE : SLACK_CHANNEL_NOTE });
+  }
+  if (isVoiceTurn(await ctx.messages())) {
+    return defineInstructions({ content: VOICE_NOTE });
+  }
+  return defineInstructions({ content: WEB_NOTE });
 });

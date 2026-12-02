@@ -1,12 +1,11 @@
-import { defineHook } from "eve/hooks";
+import { defineHook, type HookContext, type HookEvent } from "eve/hooks";
 import { executionIdentityFromAuth } from "../../lib/execution-auth.ts";
 import { ownerChatRun } from "../lib/action-context.ts";
 import { resolveSessionAgent } from "../lib/session-settings.ts";
 import { qdevInstallation, qdevMessageRoute } from "../../lib/qualification/ingress.ts";
 import { recordQdevTurn } from "../lib/qdev-turn.ts";
 
-export default defineHook({events:{
-  async "delivery.consumed"(event,ctx) {
+export async function onOwnerDelivery(event: Pick<HookEvent<"delivery.consumed">, "data">, ctx: HookContext) {
     const parts = event.data.parts;
     if (!parts.length) return;
     const message = parts.filter(part => part.kind === "text").map(part => part.text).join("");
@@ -28,5 +27,6 @@ export default defineHook({events:{
     const agent=await resolveSessionAgent({ownerId:caller.principalId,sessionId:ctx.session.id,auth:ctx.session.auth,primaryFallback:true});
     if(!agent)return;
     await ownerChatRun({ownerId:caller.principalId,sessionId:ctx.session.id,agentId:agent.id,recover:true,initialize:false});
-  },
-}});
+}
+
+export default defineHook({ events: { "delivery.consumed": onOwnerDelivery } });

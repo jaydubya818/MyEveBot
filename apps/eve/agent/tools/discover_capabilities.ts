@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -12,7 +13,7 @@ import { agentName } from "../lib/owner.ts";
 
 const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 
-export default defineTool({
+export default withSofieToolPolicy("discover_capabilities", defineTool({
   description:
     `Discover what ${agentName()} can currently use for an objective. Returns availability, permissions, risk, approval requirements, and configuration gaps without exposing secrets.`,
   inputSchema: z.object({
@@ -48,4 +49,4 @@ export default defineTool({
       })),
     };
   },
-});
+}));

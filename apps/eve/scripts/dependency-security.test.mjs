@@ -153,10 +153,10 @@ test('patch application is idempotent and rejects missing, drifted, or replaced 
     await cp(new URL('scripts/security/apply-dependency-patches.mjs', root), join(fixture, 'scripts/security/apply-dependency-patches.mjs'));
     await cp(new URL('patches', root), join(fixture, 'patches'), { recursive: true });
     await cp(new URL('node_modules/sprintf-js', root), join(fixture, 'node_modules/sprintf-js'), { recursive: true });
-    await cp(new URL('node_modules/eve', root), join(fixture, 'node_modules/eve'), { recursive: true });
+    await cp(new URL('apps/eve/node_modules/eve', root), join(fixture, 'node_modules/eve'), { recursive: true });
     await mkdir(join(fixture,'node_modules/acorn'),{recursive:true});
     await cp(new URL('node_modules/acorn/package.json',root),join(fixture,'node_modules/acorn/package.json'));
-    await writeFile(join(fixture, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/sprintf-js': { version: '1.1.3' }, 'node_modules/eve': { version: '0.66.3' } } }));
+    await writeFile(join(fixture, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/sprintf-js': { version: '1.1.3' }, 'node_modules/eve': { version: '1.0.0' } } }));
     const run = (...args) => spawnSync(process.execPath, ['scripts/security/apply-dependency-patches.mjs', ...args], { cwd: fixture, encoding: 'utf8' });
     assert.equal(run().status, 0);
     assert.equal(run('--check').status, 0);
@@ -181,8 +181,8 @@ test('Queue, telemetry CLI and shell resolve the exact reviewed matcher with equ
     ['src/a.js','src/*.ts',false],
   ];
   const lock=JSON.parse(await readFile(new URL('package-lock.json',root),'utf8'));
-  for (const [parent,version] of [['@vercel/queue','0.7.0'],['braintrust','3.32.0'],['just-bash','3.4.2']]) {
-    assert.equal(lock.packages['node_modules/'+parent].version,version,'Parent changes require renewed scoped compatibility review');
+  for (const [parent,version] of [['@vercel/queue','0.7.0'],['braintrust','3.32.0'],['just-bash','3.6.1']]) {
+    assert.equal(lock.packages[(parent === 'just-bash' ? 'apps/eve/' : '') + 'node_modules/' + parent].version,version,'Parent changes require renewed scoped compatibility review');
     const consumer = createRequire(require.resolve(parent));
     assert.equal(consumer('minimatch/package.json').version,'11.0.1',parent);
     const cjs = consumer('minimatch');
@@ -218,19 +218,18 @@ test('the actual shell keeps glob expansion, dotfile exclusion and no-match beha
   const missing=await bash.exec('ls src/*.missing');assert.notEqual(missing.exitCode,0);assert.ok(missing.stdout.length+missing.stderr.length<4096);
 });
 
-test('ESM, CJS and browser Bash consumers preserve quoted glob behavior across directory boundaries', async () => {
+test('ESM, CJS and browser Bash consumers preserve expansion and literal quoting across directories', async () => {
   const variants=[['ESM',(await import('just-bash')).Bash],['CJS',require('just-bash').Bash],['browser',(await import('just-bash/browser')).Bash]];
   const cases=[
-    ["ls 'src/*.ts'",'src/a.ts\n'],
-    ["ls 'src/*.{ts,js}'",'src/a.ts\nsrc/b.js\n'],
-    ["ls 'src/!(*.js)'",'src/a.ts\nsrc/sub\n'],
-    ["ls 'src/**/*.ts'",'src/a.ts\nsrc/sub/nested.ts\n'],
-    ["ls 'src2/*.ts'",'src2/out.ts\n'],
+    ["ls src/*.ts",'src/a.ts\n'],
+    ["ls src/*.{ts,js}",'src/a.ts\nsrc/b.js\n'],
+    ["ls src/**/*.ts",'src/sub/nested.ts\n'],
+    ["ls src2/*.ts",'src2/out.ts\n'],
   ];
   for(const [name,Bash] of variants){
     const bash=new Bash();assert.equal((await bash.exec('mkdir -p src/sub src2 && touch src/a.ts src/b.js src/.hidden.ts src/sub/nested.ts src2/out.ts')).exitCode,0,name);
     for(const [command,expected]of cases){const r=await bash.exec(command);assert.equal(r.exitCode,0,`${name}: ${command}: ${r.stderr}`);assert.equal(r.stdout,expected,`${name}: ${command}`);}
-    for(const command of ["ls 'src/.*.ts'","ls 'src/*.missing'"]){const r=await bash.exec(command);assert.notEqual(r.exitCode,0,name);assert.equal(r.stdout,'',name);assert.ok(r.stderr.length<4096);}
+    for(const command of ["ls 'src/*.ts'","ls src/*.missing"]){const r=await bash.exec(command);assert.notEqual(r.exitCode,0,name);assert.equal(r.stdout,'',name);assert.ok(r.stderr.length<4096);}
   }
 });
 

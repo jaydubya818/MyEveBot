@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -30,7 +31,7 @@ function summarize(thread: ThreadItem) {
   };
 }
 
-export default defineTool({
+export default withSofieToolPolicy("list_emails", defineTool({
   approval: ownerOnly,
   description: `List conversations in ${agentName()}'s own email inbox, newest first. Use "unread" to see what needs attention, "inbox" for mail people sent you, "sent" for what you sent, "all" for both. Returns thread summaries with previews - call read_email with a threadId for the full messages.`,
   inputSchema: z.object({
@@ -74,4 +75,4 @@ export default defineTool({
       more: matching.length > limit || page.nextPageToken !== null,
     };
   },
-});
+}));

@@ -5,7 +5,7 @@ import { ownerLocalStorage } from "@/lib/owner-browser-storage";
 // events, so a cursor would desync chat.tsx's reattach logic. forkContext
 // carries the transcript so continuing in text hands Sofie the context (the
 // existing fork mechanism sends it as one-turn client context).
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "../eve-chat-history.ts";
 
 import { AGENT_NAME } from "../identity";
 import {
@@ -82,7 +82,7 @@ async function fetchServerVoiceChat(threadId: string): Promise<SavedChat | null>
 }
 
 export class VoiceThreadWriter {
-  private events: HandleMessageStreamEvent[];
+  private events: SavedChatEvent[];
   private entries: TranscriptEntry[];
   private meta: ThreadMeta;
   private sequence: number;
@@ -94,7 +94,7 @@ export class VoiceThreadWriter {
 
   private constructor(
     meta: ThreadMeta,
-    events: HandleMessageStreamEvent[],
+    events: SavedChatEvent[],
     entries: TranscriptEntry[],
     resumeSessionId: string | undefined,
   ) {
@@ -166,7 +166,7 @@ export class VoiceThreadWriter {
   }
 
   /** Copy a settled dispatch turn's real events into the thread log. */
-  appendDispatch(events: readonly HandleMessageStreamEvent[]): void {
+  appendDispatch(events: readonly SavedChatEvent[]): void {
     const kept = filterDispatchEvents(events);
     this.events.push(...kept);
     this.sequence += kept.length;

@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
 
 import { RenderVideoInput } from "../lib/effect/remotion";
 import { toolSchema } from "../lib/effect/tool-schema";
 
-export default defineTool({
+export default withSofieToolPolicy("render_video", defineTool({
   description: `Render an MP4 video from a Remotion (React) composition and get a shareable URL. You author the video as code: provide TSX that default-exports a React component, and it is rendered frame by frame at the given size and frame rate.
 
 Authoring rules:
@@ -25,4 +26,4 @@ Rendering takes roughly 15-90 seconds. The result includes a url - always give i
   execute(input, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.render_video");
   },
-});
+}));

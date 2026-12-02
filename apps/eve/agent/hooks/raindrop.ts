@@ -1,5 +1,6 @@
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 import { defineState } from "eve/context";
-import { defineHook, type HookContext } from "eve/hooks";
+import { type HookContext } from "eve/hooks";
 import { RAINDROP_EVENT_BUDGET_MS, type RaindropProperties } from "../lib/raindrop-client";
 
 import {
@@ -218,8 +219,7 @@ async function finishTurn(
   removeTurn(turnId);
 }
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "message.received"(event, ctx) {
       if (raindrop === null) return;
 
@@ -306,8 +306,8 @@ export default defineHook({
         event.data.turnId,
         "failed",
         event.meta?.at ?? new Date().toISOString(),
-        event.data.message,
-        { error_code: event.data.code },
+        event.data.message ?? "Turn failed",
+        { error_code: event.data.code ?? "unknown" },
       );
     },
 
@@ -319,5 +319,6 @@ export default defineHook({
         event.meta?.at ?? new Date().toISOString(),
       );
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

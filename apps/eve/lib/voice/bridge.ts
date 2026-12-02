@@ -1,7 +1,11 @@
 // Pure logic for the voice orb: transcript bookkeeping, dispatch outcome
 // analysis, narration policy, and synthetic thread events. Everything here is
 // framework-free so it can be unit tested without audio or DOM.
-import type { HandleMessageStreamEvent, InputRequest, InputResponse } from "eve/client";
+import type { InteractionRequest } from "eve/events";
+import { isEve27Event, type SavedChatEvent } from "../eve-chat-history.ts";
+
+export type InputRequest = Pick<InteractionRequest, "prompt" | "options"> & { requestId: string; kind?: InteractionRequest["kind"] };
+type InputResponse = { requestId: string; optionId?: string; text?: string };
 
 export const REUSE_WINDOW_MS = 30 * 60_000;
 export const SILENCE_TIMEOUT_MS = 2 * 60_000;
@@ -44,9 +48,17 @@ export function transcriptWindow(
 }
 
 /** Rebuild transcript entries from a persisted voice-thread event log (thread reuse). */
-export function transcriptFromEvents(events: readonly HandleMessageStreamEvent[]): TranscriptEntry[] {
+export function transcriptFromEvents(events: readonly SavedChatEvent[]): TranscriptEntry[] {
   const entries: TranscriptEntry[] = [];
   for (const event of events) {
+    if (isEve27Event(event) && event.type === "delivery.consumed") {
+      const text = event.data.parts.filter(part => part.kind === "text").map(part => part.text).join("");
+      if (text) entries.push({ role: "user", text, at: 0 });
+    }
+    if (isEve27Event(event) && event.type === "content.completed" && event.data.phase === "reply" && event.data.kind === "text" &&
+        typeof event.data.value === "string" && event.data.value) {
+      entries.push({ role: "assistant", text: event.data.value, at: 0 });
+    }
     if (event.type === "message.received" && typeof event.data.message === "string" && event.data.message.length > 0) {
       entries.push({ role: "user", text: event.data.message, at: 0 });
     }
@@ -137,9 +149,11 @@ export class NarrationGate {
 }
 
 /** Last completed assistant text that wasn't an interim before tool calls (web-thread-delivery pattern). */
-export function finalReply(events: readonly HandleMessageStreamEvent[]): string | null {
+export function finalReply(events: readonly SavedChatEvent[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
+    if (isEve27Event(event) && event.type === "content.completed" && event.data.phase === "reply" &&
+        event.data.kind === "text" && typeof event.data.value === "string" && event.data.value.trim()) return event.data.value.trim();
     if (event.type !== "message.completed") continue;
     if (event.data.finishReason === "tool-calls") continue;
     const message = event.data.message;
@@ -148,11 +162,27 @@ export function finalReply(events: readonly HandleMessageStreamEvent[]): string 
   return null;
 }
 
-export function dispatchOutcome(events: readonly HandleMessageStreamEvent[]): DispatchOutcome {
+export function dispatchOutcome(events: readonly SavedChatEvent[]): DispatchOutcome {
   let parked: readonly InputRequest[] | null = null;
   let failure: string | null = null;
   let authorization: string | null = null;
   for (const event of events) {
+    if (isEve27Event(event)) {
+      if (event.type === "interaction.opened") {
+        const { request, interactionId } = event.data;
+        if (request.kind === "sign-in") authorization = request.signIn?.name ?? "Connection";
+        else parked = [...(parked ?? []), { requestId: interactionId, prompt: request.prompt, options: request.options }];
+      }
+      if (event.type === "interaction.settled") {
+        parked = parked?.filter(request => request.requestId !== event.data.interactionId) ?? null;
+      }
+      if (event.type === "turn.settled") {
+        parked = null;
+        authorization = null;
+        if (event.data.outcome === "failed") failure = event.data.error?.message ?? "Voice turn failed.";
+      }
+      continue;
+    }
     if (event.type === "input.requested") parked = event.data.requests;
     if (event.type === "authorization.required") {
       // A connection needs the owner to sign in. Nothing can be done by voice,
@@ -209,23 +239,23 @@ export function matchInputResponses(requests: readonly InputRequest[], answer: s
 }
 
 /** A spoken user line, shaped so the default message reducer renders a user bubble. */
-export function syntheticUserEvents(text: string, turnId: string, sequence: number): HandleMessageStreamEvent[] {
+export function syntheticUserEvents(text: string, turnId: string, sequence: number): SavedChatEvent[] {
   return [
     {
       type: "message.received",
       data: { message: text, parts: [{ type: "text", text }], sequence, turnId },
-    } as unknown as HandleMessageStreamEvent,
+    } as unknown as SavedChatEvent,
   ];
 }
 
 /** A spoken assistant line, shaped so the default message reducer renders an assistant bubble. */
-export function syntheticAssistantEvents(text: string, turnId: string, sequence: number): HandleMessageStreamEvent[] {
+export function syntheticAssistantEvents(text: string, turnId: string, sequence: number): SavedChatEvent[] {
   return [
     {
       type: "message.completed",
       data: { finishReason: "stop", message: text, sequence, stepIndex: 0, turnId },
-    } as unknown as HandleMessageStreamEvent,
-    { type: "turn.completed", data: { sequence: sequence + 1, turnId } } as unknown as HandleMessageStreamEvent,
+    } as unknown as SavedChatEvent,
+    { type: "turn.completed", data: { sequence: sequence + 1, turnId } } as unknown as SavedChatEvent,
   ];
 }
 
@@ -236,9 +266,9 @@ export function syntheticAssistantEvents(text: string, turnId: string, sequence:
  * prompts (`input.requested` / `authorization.required`), which would otherwise
  * render in the saved thread as a live approval the reader cannot answer.
  */
-const NON_PERSISTED_EVENTS = new Set(["input.requested", "authorization.required"]);
+const NON_PERSISTED_EVENTS = new Set(["input.requested", "authorization.required", "interaction.opened", "interaction.settled"]);
 
-export function filterDispatchEvents(events: readonly HandleMessageStreamEvent[]): HandleMessageStreamEvent[] {
+export function filterDispatchEvents(events: readonly SavedChatEvent[]): SavedChatEvent[] {
   return events.filter(
     (event) => !event.type.startsWith("session.") && !NON_PERSISTED_EVENTS.has(event.type),
   );

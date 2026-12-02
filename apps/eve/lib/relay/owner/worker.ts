@@ -2,7 +2,7 @@ import { workRequestSchema } from "./contracts.ts";
 import { ownerCommandHash } from "./signing.ts";
 import { ActionRecovery,recoveryStrategy } from "../../action-recovery.ts";
 import { randomUUID } from "node:crypto";
-import { Client,type HandleMessageStreamEvent } from "eve/client";
+import { Client,type SessionStreamEvent } from "eve/client";
 import { db } from "../../../agent/lib/receipts-db.ts";
 import { completeDelegatedTask,transitionTask } from "../../task-runs.ts";
 import { PendingActionContinuation } from "../../pending-action-continuation.ts";
@@ -13,7 +13,7 @@ import type { AcceptedOwnerCommand } from "./handoff.ts";
 function runtimeHost(){return process.env.VERCEL_URL?`https://${process.env.VERCEL_URL}`:`http://localhost:${process.env.PORT??"3000"}`;}
 function runtimeClient(claim:OwnerRuntimeClaim){
  const host=runtimeHost();
- return new Client({host,redirect:"error",headers:()=>({[OWNER_RUNTIME_HEADER]:signOwnerRuntime(claim)})});
+ return new Client({baseUrl: host,redirect:"error",headers:()=>({[OWNER_RUNTIME_HEADER]:signOwnerRuntime(claim)})});
 }
 /** Dispatch is durable and at most once. A lost send response is reconciled by
  * the session recorded inside authenticated turn admission, never another send.
@@ -34,11 +34,11 @@ export async function dispatchOwnerRun(accepted:AcceptedOwnerCommand){
  SELECT id,'queued','running','agent','Authenticated owner-channel dispatch' FROM started RETURNING task_id`,[mapping.ownerId,runId,dispatchId]);
  if(!row)return;
  try{
-  const {session,response:events}=await runtimeClient(claim).sessions.create({message:command.work.message,signal:AbortSignal.timeout(60000),streamReconnectPolicy:{reconnect:false}});
+  const {session,delivery}=await runtimeClient(claim).sessions.create({message:command.work.message,signal:AbortSignal.timeout(60000)});
   if(!session.state.sessionId)throw new Error("Eve session identity unavailable.");
   const bound=await db().query(`UPDATE owner_channel_requests SET session_id=$4 WHERE owner_id=$1 AND run_id=$2 AND dispatch_id=$3 AND (session_id IS NULL OR session_id=$4) RETURNING run_id`,[mapping.ownerId,runId,dispatchId,session.state.sessionId]);
   if(!bound.length)throw new Error("Eve session identity changed.");
-  await settleOwnerStream(accepted,events);
+  await settleOwnerStream(accepted,delivery.stream({signal:AbortSignal.timeout(60000)}));
  }catch{
   // Unknown admission or interrupted observation stays recoverable by STATUS.
   // Authenticated turn admission has already bound the session if it ran.
@@ -60,7 +60,7 @@ export async function reconcileOwnerRun(accepted:AcceptedOwnerCommand){
  if(row.session_id){
   const claim={ownerId:accepted.mapping.ownerId,agentId:accepted.mapping.agentId,runId:accepted.runId,dispatchId:String(row.dispatch_id),expiresAt:Date.now()+60000,purpose:"observe" as const};
   // Eve treats a string as a continuation token, not a durable session ID.
-  const stream=runtimeClient(claim).sessions.attach(String(row.session_id),{streamIndex:0}).stream({follow:false,startIndex:0,signal:AbortSignal.timeout(5000),streamReconnectPolicy:{reconnect:false}});
+  const stream=runtimeClient(claim).sessions.attach(String(row.session_id),{streamIndex:0}).stream({follow:false,startIndex:0,signal:AbortSignal.timeout(5000)});
   try{await settleOwnerStream(accepted,stream);}catch{
    if(!row.deadline_at||new Date(String(row.deadline_at)).getTime()>=Date.now())throw new Error("Canonical stream observation unavailable.");
   }
@@ -70,12 +70,12 @@ export async function reconcileOwnerRun(accepted:AcceptedOwnerCommand){
   if(current?.status==="running")await transitionTask(accepted.mapping.ownerId,accepted.runId,"failed","agent","Runtime deadline reached; dispatch is never repeated.");
  }
 }
-async function settleOwnerStream(accepted:AcceptedOwnerCommand,events:AsyncIterable<HandleMessageStreamEvent>){
+async function settleOwnerStream(accepted:AcceptedOwnerCommand,events:AsyncIterable<SessionStreamEvent>){
  let summary="",completed=false,failed=false;
  for await(const event of events){
-  if(event.type==="message.completed"&&event.data.finishReason!=="tool-calls")summary=event.data.message??"";
-  if(event.type==="turn.completed")completed=true;
-  if(["turn.failed","turn.cancelled","session.failed"].includes(event.type))failed=true;
+  if(event.type==="content.completed" && event.data.kind==="text" && event.data.phase==="reply" && typeof event.data.value==="string")summary=event.data.value;
+  if(event.type==="turn.settled" && event.data.outcome==="completed")completed=true;
+  if((event.type==="turn.settled" || event.type==="session.ended") && event.data.outcome==="failed")failed=true;
  }
  const {mapping,runId}=accepted;
  if(await new PendingActionContinuation().get(mapping.ownerId,runId))return;
@@ -118,7 +118,9 @@ export async function cancelOwnerRuntime(ownerId:string,runId:string,agentId:str
  const claim={ownerId,runId,agentId,dispatchId:String(row.dispatch_id),expiresAt:Date.now()+60000,purpose:'cancel' as const};
  try{
   const result=await runtimeClient(claim).sessions.attach(String(row.session_id)).cancel({signal:AbortSignal.timeout(5000)});
-  if(result.status!=="no_active_turn" && (result.status!=="accepted" || result.sessionId!==row.session_id))return;
+  if (result.sessionId !== row.session_id) return;
+  const outcome = await result.result({signal:AbortSignal.timeout(5000)});
+  if (outcome.status === "failed") return;
   await db().query(`UPDATE owner_channel_requests SET cancel_acknowledged_at=now() WHERE owner_id=$1 AND run_id=$2 AND session_id=$3`,[ownerId,runId,row.session_id]);
  }finally{await db().query(`UPDATE owner_channel_requests SET last_observed_at=now() WHERE owner_id=$1 AND run_id=$2`,[ownerId,runId]);}
 }

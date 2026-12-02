@@ -42,9 +42,7 @@ const context = {
 } as unknown as HookContext;
 
 async function loadEvents() {
-  const hook = (await import("../hooks/raindrop")).default;
-  if (hook.events === undefined) throw new Error("Raindrop hook has no events");
-  return hook.events;
+  return (await import("../hooks/raindrop")).lifecycle as Record<string, (event: any, ctx: HookContext) => Promise<void>>;
 }
 
 describe("Raindrop durable turn hook", () => {

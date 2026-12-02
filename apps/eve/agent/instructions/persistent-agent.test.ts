@@ -13,7 +13,7 @@ vi.mock("../lib/session-settings.ts", () => ({
   reconcileStaleAgentRuns: mocks.reconcileStaleAgentRuns,
 }));
 
-import instructions from "./persistent-agent.ts";
+import { resolveForSession as instructions } from "./persistent-agent.ts";
 
 const ownerId = "owner-jay";
 const threadId = "thread-1";
@@ -24,13 +24,13 @@ function principal(selectedWorkId?: string) {
     attributes: { owner: "true", webThreadId: threadId,
       ...(selectedWorkId ? { myeveEngineeringWorkId: selectedWorkId } : {}) } };
 }
-function context(currentWorkId?: string, initiatingWorkId?: string, channelKind = "http") {
+function context(currentWorkId?: string, initiatingWorkId?: string, channelKind = "channel:eve") {
   return { session: { id: "session-1", auth: { current: principal(currentWorkId), initiator: principal(initiatingWorkId) } },
     channel: { kind: channelKind },
-    conversation: { channel: { kind: "channel:eve" }, mode: "conversation" }, messages: [] };
+    conversation: { channel: { kind: "channel:eve" }, mode: "conversation" }, turn: { id: "turn-1" }, messages: async () => [] };
 }
 async function startTurn(ctx: ReturnType<typeof context>) {
-  return instructions.events["turn.started"]!({ data: { turnId: "turn-1" } }, ctx as never);
+  return instructions(ctx as never);
 }
 
 beforeEach(() => {

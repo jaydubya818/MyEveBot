@@ -8,7 +8,7 @@ const packSummary = BUILTIN_ROLE_CATALOG.packs
   .join("\n");
 
 export default optionalDeploymentInstructions({
-  markdown: `
+  content: `
 ## Role-based delegation
 
 You are the primary coordinator and remain accountable for the final result.

@@ -1,10 +1,11 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { assertExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { listKnowledge } from "../../lib/knowledge.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("list_decisions", defineTool({
   description:
     "List durable decisions, including status, rationale, reopen conditions, Goal linkage, and supersession references.",
   inputSchema: z.object({
@@ -19,4 +20,4 @@ export default defineTool({
       kind: "decision",
     });
   },
-});
+}));

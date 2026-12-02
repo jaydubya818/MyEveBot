@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "../eve-chat-history.ts";
 import { SofieDispatcher } from "./dispatch";
 
 const clientSessions = vi.hoisted(() => ({ create: vi.fn(), attach: vi.fn() }));
@@ -8,11 +8,11 @@ vi.mock("eve/client", async (load) => ({
   Client: class { sessions = clientSessions; },
 }));
 
-function ev(type: string, data: Record<string, unknown>): HandleMessageStreamEvent {
-  return { type, data } as unknown as HandleMessageStreamEvent;
+function ev(type: string, data: Record<string, unknown>): SavedChatEvent {
+  return { type, data } as unknown as SavedChatEvent;
 }
 
-function fakeSession(events: HandleMessageStreamEvent[], delayMs = 0) {
+function fakeSession(events: SavedChatEvent[], delayMs = 0) {
   return {
     cancel: vi.fn(async () => ({ status: "accepted" })),
     state: { streamIndex: 0, sessionId: "session-next" },
@@ -28,6 +28,16 @@ function fakeSession(events: HandleMessageStreamEvent[], delayMs = 0) {
   };
 }
 
+const asDelivery = (events: SavedChatEvent[]) => ({ async *stream() { yield* events; } });
+function fakeClientSession(events: SavedChatEvent[]) {
+  return {
+    state: { streamIndex: 0, sessionId: "session-next" },
+    send: vi.fn(async () => asDelivery(events)),
+    respond: vi.fn(async () => asDelivery(events)),
+    cancel: vi.fn(async () => asDelivery([])),
+  };
+}
+
 const happyEvents = [
   ev("turn.started", { sequence: 0, turnId: "t1" }),
   ev("actions.requested", { actions: [{ kind: "tool-call", callId: "c1", toolName: "email_search", input: {} }], sequence: 1, stepIndex: 0, turnId: "t1" }),
@@ -38,8 +48,8 @@ const happyEvents = [
 
 describe("SofieDispatcher", () => {
   it("creates the first durable session and reuses it for the next voice request", async () => {
-    const session = fakeSession(happyEvents);
-    clientSessions.create.mockResolvedValueOnce({ session, response: { async *[Symbol.asyncIterator]() { yield* happyEvents; } } });
+    const session = fakeClientSession(happyEvents);
+    clientSessions.create.mockResolvedValueOnce({ session, delivery: asDelivery(happyEvents) });
     const dispatcher = new SofieDispatcher();
     expect((await dispatcher.dispatch("first", {})).reply).toBe("Found it.");
     expect(clientSessions.create).toHaveBeenCalledWith({ message: "first", clientContext: {} });
@@ -49,22 +59,22 @@ describe("SofieDispatcher", () => {
   });
 
   it("attaches the saved fixed session identity before answering an approval", async () => {
-    const session = fakeSession(happyEvents);
+    const session = fakeClientSession(happyEvents);
     clientSessions.attach.mockReturnValueOnce(session);
     const dispatcher = new SofieDispatcher("saved-session");
     await dispatcher.answer([{ requestId: "approval", optionId: "approve" }]);
     expect(clientSessions.attach).toHaveBeenCalledWith("saved-session");
-    expect(session.respond).toHaveBeenCalledWith([{ requestId: "approval", optionId: "approve" }]);
+    expect(session.respond).toHaveBeenCalledWith([{ interactionId: "approval", optionId: "approve" }]);
   });
 
   it("retains cancellation while the first session is being created", async () => {
-    const session = fakeSession(happyEvents);
+    const session = fakeClientSession(happyEvents);
     let finish!: (value: unknown) => void;
     clientSessions.create.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     const dispatcher = new SofieDispatcher();
     const running = dispatcher.dispatch("slow creation", {});
     expect(await dispatcher.cancel()).toBe(true);
-    finish({ session, response: { async *[Symbol.asyncIterator]() { yield* happyEvents; } } });
+    finish({ session, delivery: asDelivery(happyEvents) });
     await running;
     expect(session.cancel).toHaveBeenCalledTimes(1);
   });

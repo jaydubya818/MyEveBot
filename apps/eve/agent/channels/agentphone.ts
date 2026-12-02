@@ -414,33 +414,28 @@ const unqualifiedChannel = () => defineChannel<
   },
 
   events: {
-    async "turn.started"(_event, channel) {
+    async "turn.started"(_event, { channel }) {
       channel.state.replied = false;
       channel.state.typingAt = Date.now();
       await signalTyping(channel.state);
     },
-    async "actions.requested"(_event, channel) {
+    async "call.requested"(_event, { channel }) {
       if (Date.now() - channel.state.typingAt < TYPING_REASSERT_MS) return;
       channel.state.typingAt = Date.now();
       await signalTyping(channel.state);
     },
-    async "message.completed"(event, channel) {
-      // Narration before a tool call is not a reply; texting it would bill a
-      // segment for "let me check that".
-      if (event.finishReason === "tool-calls" || !event.message) return;
-      await deliverText(channel.state, event.message);
+    async "content.completed"(event, { channel }) {
+      const { kind, phase, value } = event.data;
+      if (phase === "reply" && kind === "text" && typeof value === "string" && value) {
+        await deliverText(channel.state, value);
+      }
     },
-    async "input.requested"(_event, channel) {
-      await deliverText(
-        channel.state,
-        "I need your say-so to continue — open the web chat to approve or answer there.",
-      );
+    async "interaction.opened"(event, { channel }) {
+      await deliverText(channel.state, "I need your say-so to continue — open the web chat to approve or answer there.");
     },
-    async "turn.failed"(_event, channel) {
-      await deliverText(
-        channel.state,
-        "I hit an error while handling that. Please try again, or rephrase.",
-      );
+    async "turn.settled"(event, { channel }) {
+      if (event.data.outcome !== "failed") return;
+      await deliverText(channel.state, "I hit an error while handling that. Please try again, or rephrase.");
     },
   },
 });

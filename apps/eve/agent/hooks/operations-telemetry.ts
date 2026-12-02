@@ -1,4 +1,4 @@
-import { defineHook } from "eve/hooks";
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 
 import { recordOperationsEvent } from "../../lib/operations.ts";
 
@@ -13,8 +13,7 @@ function failureText(data: { code?: unknown; message?: unknown }): { code: strin
   };
 }
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "turn.failed"(event, ctx) {
       const owner = ownerId(ctx);
       if (!owner) return;
@@ -56,5 +55,6 @@ export default defineHook({
         console.error("operations_artifact_telemetry_failed", error);
       }
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -6,7 +7,7 @@ import { executionIdentityFromAuth } from "../../lib/execution-auth.ts";
 import { ownerRuntimeFromAuth } from "../../lib/relay/owner/runtime.ts";
 import { agentForSession } from "../lib/session-settings.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("start_task", defineTool({
   description: "Start a durable, bounded work contract for a multi-step assignment. Use before delegating or operating a computer so progress, lineage, budgets, and the final result remain inspectable.",
   inputSchema: z.object({
     title: z.string().min(1).max(200), objective: z.string().min(1).max(4000), expectedOutput: z.string().min(1).max(2000),
@@ -24,4 +25,4 @@ export default defineTool({
     return createDelegatedTask({ ...input, ownerId, sessionId: ctx.session.id, agentId: agent?.id,
       ...(ownerChat ? { ownerChat: { callId: ctx.callId } } : {}) });
   },
-});
+}));

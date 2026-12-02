@@ -1,4 +1,4 @@
-import { defineHook } from "eve/hooks";
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 import { qdevChatTurn } from "../lib/qdev-turn.ts";
 
 import { db } from "../lib/receipts-db.ts";
@@ -8,8 +8,7 @@ const qdevInstallation = () => process.env.MYEVE_QDEV_ENABLED === "true";
 // A QDEV turn positively recorded as ordinary chat (agent/lib/qdev-turn.ts) is budgeted and accounted here like any other chat turn.
 const qdevJourneyTurn = () => qdevInstallation() && !qdevChatTurn();
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "step.started"(_event, ctx) {
       if(qdevJourneyTurn())return;
       const rows = await db().query(
@@ -44,5 +43,6 @@ export default defineHook({
       if(qdevJourneyTurn())return;
       await db().query(`UPDATE agent_runs SET status='cancelled', completed_at=now(), updated_at=now() WHERE session_id=$1 AND status='running'`, [ctx.session.id]);
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

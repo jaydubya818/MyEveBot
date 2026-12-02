@@ -1,9 +1,10 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { BUILTIN_ROLE_CATALOG } from "../../lib/builtin-role-catalog.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("list_roles", defineTool({
   description: "List every reusable Role Pack with exact tool-computed counts. With no filters, returns a compact complete inventory. Pass packId or roleId for full Role definitions, responsibilities, boundaries, recommended capabilities, lifecycle stages, and execution mode. Role recommendations do not grant capabilities.",
   inputSchema: z.object({
     packId: z.string().min(1).max(100).optional(),
@@ -54,4 +55,4 @@ export default defineTool({
       })),
     };
   },
-});
+}));

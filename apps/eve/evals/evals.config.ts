@@ -1,5 +1,5 @@
 import { defineEvalConfig } from "eve/evals";
-import { Braintrust } from "eve/evals/reporters";
+import { braintrustReporter } from "eve/evals/reporters";
 
 import { SkillManagerReporter } from "./skill-manager-reporter";
 
@@ -9,6 +9,6 @@ export default defineEvalConfig({
   timeoutMs: 120_000,
   reporters: [
     ...(process.env.DATABASE_URL?.trim() ? [SkillManagerReporter()] : []),
-    ...(process.env.BRAINTRUST_API_KEY ? [Braintrust({ projectName: "sofie" })] : []),
+    ...(process.env.BRAINTRUST_API_KEY ? [braintrustReporter({ projectName: "sofie" })] : []),
   ],
 });

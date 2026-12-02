@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { browserDomainsForUrl } from "../lib/computer-types.ts";
-import { browserDomainsForToolInput } from "../agent/tools/persistent-agent-policy.ts";
+import { browserDomainsForToolInput } from "../agent/lib/browser-action.ts";
 
 test("browser URLs derive a bounded apex and subdomain allowlist", () => {
   assert.deepEqual(browserDomainsForUrl("https://www.Example.com/docs?q=1"), [
@@ -34,12 +34,12 @@ test("only URL-based browser entry points expand network access", () => {
 
 test("authorized browser tools provision on demand instead of advertising disabled stubs", async () => {
   const [policy, instructions, readiness] = await Promise.all([
-    readFile(new URL("../agent/tools/persistent-agent-policy.ts", import.meta.url), "utf8"),
+    readFile(new URL("../agent/lib/browser-action.ts", import.meta.url), "utf8"),
     readFile(new URL("../agent/instructions/computer-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/readiness.ts", import.meta.url), "utf8"),
   ]);
   assert.match(policy, /provisionComputerSession/);
-  assert.match(policy, /starts automatically on the first URL-based call/);
+  assert.match(policy, /if \(domains.length > 0\) await provisionComputerSession/);
   assert.doesNotMatch(policy, /Start a computer session before using browser tools/);
   assert.match(instructions, /Do not say browser access is disabled/);
   assert.match(instructions, /web_search/);

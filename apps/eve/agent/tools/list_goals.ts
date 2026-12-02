@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { assertExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { listGoals } from "../../lib/goals.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 import { ownerName } from "../lib/owner.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("list_goals", defineTool({
   description: `List ${ownerName()}'s durable goals with status, priority, task progress, and target dates. Use before claiming a goal does or does not exist.`,
   inputSchema: z.object({
     status: z
@@ -28,4 +29,4 @@ export default defineTool({
     await assertExternalAlphaTool(ctx, "list_goals");
     return listGoals(taskOwnerFromAuth(ctx.session.auth), input);
   },
-});
+}));

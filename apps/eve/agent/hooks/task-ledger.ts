@@ -1,6 +1,6 @@
+import { defineSofieLifecycleHook, type SofieLifecycleHandlers } from "../lib/eve-lifecycle.ts";
 import { denyExternalAlphaPaidPath } from "../../lib/external-alpha/paid-paths.ts";
 import { ownerRuntimeFromAuth,resolveOwnerRuntime } from "../../lib/relay/owner/runtime.ts";
-import { defineHook } from "eve/hooks";
 import { qdevChatTurn } from "../lib/qdev-turn.ts";
 
 import {
@@ -26,8 +26,7 @@ function resultText(value: unknown): string {
   }
 }
 
-export default defineHook({
-  events: {
+export const lifecycle = {
     async "actions.requested"(_event,ctx){
       if(ctx.session.auth.current?.attributes.myeveRetainedSummary!==undefined)throw new Error('Retained summaries cannot request actions.');
     },
@@ -86,5 +85,6 @@ export default defineHook({
         error: event.data.error?.message ?? resultText(event.data.result.output),
       });
     },
-  },
-});
+} satisfies SofieLifecycleHandlers;
+
+export default defineSofieLifecycleHook(lifecycle);

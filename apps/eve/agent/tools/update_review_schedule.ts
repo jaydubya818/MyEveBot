@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { availableReviewDeliveryChannels } from "../../lib/review-delivery.ts";
 import { getReviewDeliveryPreferences, updateReviewDeliveryPreferences } from "../../lib/review-delivery-db.ts";
 import { taskOwnerFromAuth } from "../../lib/task-runs.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("update_review_schedule", defineTool({
   description: "Update owner-approved Daily Brief and Weekly Review delivery preferences. Never infer a schedule or enable delivery without explicit owner direction.",
   approval: always(),
   inputSchema: z.object({
@@ -36,4 +37,4 @@ export default defineTool({
     }
     return updateReviewDeliveryPreferences(ownerId, input);
   },
-});
+}));

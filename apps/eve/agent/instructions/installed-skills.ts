@@ -1,7 +1,7 @@
 import { optionalDeploymentInstructions } from "../lib/optional-deployment-instructions.ts";
 
 export default optionalDeploymentInstructions({
-  markdown: `
+  content: `
 ## Project skills
 
 Project skills are available on demand through load_skill. Load a matching skill

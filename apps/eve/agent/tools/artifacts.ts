@@ -81,62 +81,58 @@ function artifactToolsConfigured(): boolean {
   return database && blob;
 }
 
-export default defineDynamic({
-  events: {
-    "turn.started": (_event, ctx) => {
-      if (!artifactToolsConfigured()) return null;
-      const threadId = webThreadId(ctx.messages);
-      return {
-        artifact_create: defineTool({
-          approval: ownerOnly,
-          description:
-            "Save a sandbox file as a durable artifact in the user's workspace. Use for PDFs, Markdown, HTML, CSV/XLSX spreadsheets, and PPTX presentations you create or materially transform. The first call creates revision 1; use artifact_update for later revisions.",
-          inputSchema: toolSchema(CreateArtifactInput),
-          async execute({ path, title, mime_type, change_summary }, ctx) {
-    return denyUnqualifiedExecutor(ctx, "tool.artifacts");
-  },
-        }),
+export default defineDynamic(async (ctx) => {
+  if (!artifactToolsConfigured()) return null;
+  const threadId = webThreadId(await ctx.messages());
+  return {
+    artifact_create: defineTool({
+      approval: ownerOnly,
+      description:
+        "Save a sandbox file as a durable artifact in the user's workspace. Use for PDFs, Markdown, HTML, CSV/XLSX spreadsheets, and PPTX presentations you create or materially transform. The first call creates revision 1; use artifact_update for later revisions.",
+      inputSchema: toolSchema(CreateArtifactInput),
+      async execute({ path, title, mime_type, change_summary }, ctx) {
+return denyUnqualifiedExecutor(ctx, "tool.artifacts");
+},
+    }),
 
-        artifact_update: defineTool({
-          approval: ownerOnly,
-          description:
-            "Save a complete sandbox file as a new immutable revision of an existing artifact. Never overwrite an earlier revision.",
-          inputSchema: toolSchema(UpdateArtifactInput),
-          async execute({ artifact_id, path, change_summary, mime_type }, ctx) {
-    return denyUnqualifiedExecutor(ctx, "tool.artifacts");
-  },
-        }),
+    artifact_update: defineTool({
+      approval: ownerOnly,
+      description:
+        "Save a complete sandbox file as a new immutable revision of an existing artifact. Never overwrite an earlier revision.",
+      inputSchema: toolSchema(UpdateArtifactInput),
+      async execute({ artifact_id, path, change_summary, mime_type }, ctx) {
+return denyUnqualifiedExecutor(ctx, "tool.artifacts");
+},
+    }),
 
-        artifact_list: defineTool({
-          approval: ownerOnly,
-          description:
-            "List durable artifacts in the workspace, newest first. Use this to find an artifact id before reading or revising it.",
-          inputSchema: toolSchema(ListArtifactsInput),
-          execute({ query }, gatewayContext) {
-    return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
-  },
-        }),
+    artifact_list: defineTool({
+      approval: ownerOnly,
+      description:
+        "List durable artifacts in the workspace, newest first. Use this to find an artifact id before reading or revising it.",
+      inputSchema: toolSchema(ListArtifactsInput),
+      execute({ query }, gatewayContext) {
+return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
+},
+    }),
 
-        artifact_read: defineTool({
-          approval: ownerOnly,
-          description:
-            "Read a Markdown, HTML, or other text artifact revision. For binary formats, use the sandbox source you created or ask the user which revision to transform.",
-          inputSchema: toolSchema(ReadArtifactInput),
-          execute({ artifact_id, version_id }, gatewayContext) {
-    return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
-  },
-        }),
+    artifact_read: defineTool({
+      approval: ownerOnly,
+      description:
+        "Read a Markdown, HTML, or other text artifact revision. For binary formats, use the sandbox source you created or ask the user which revision to transform.",
+      inputSchema: toolSchema(ReadArtifactInput),
+      execute({ artifact_id, version_id }, gatewayContext) {
+return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
+},
+    }),
 
-        artifact_share: defineTool({
-          approval: ownerOnly,
-          description:
-            "Create a revocable public link to one exact immutable artifact revision. The default expiry is seven days. This is externally accessible, so use only when the user asks to share or needs a download link outside the signed-in workspace.",
-          inputSchema: toolSchema(ShareArtifactInput),
-          async execute({ artifact_id, version_id, expires_in_days }, gatewayContext) {
-    return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
-  },
-        }),
-      };
-    },
-  },
+    artifact_share: defineTool({
+      approval: ownerOnly,
+      description:
+        "Create a revocable public link to one exact immutable artifact revision. The default expiry is seven days. This is externally accessible, so use only when the user asks to share or needs a download link outside the signed-in workspace.",
+      inputSchema: toolSchema(ShareArtifactInput),
+      async execute({ artifact_id, version_id, expires_in_days }, gatewayContext) {
+return denyUnqualifiedExecutor(gatewayContext, "tool.artifacts");
+},
+    }),
+  };
 });

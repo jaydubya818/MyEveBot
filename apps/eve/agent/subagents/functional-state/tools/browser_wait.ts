@@ -1,4 +1,4 @@
-import { wait_for } from "@agent-browser/eve/tools";
+import { browserDefinitions } from "../../../lib/browser-definitions.ts";
 import { qaBrowserTool } from "../../../lib/qa-browser-tool.ts";
 
-export default qaBrowserTool(wait_for, "Functional & State");
+export default qaBrowserTool(browserDefinitions.wait_for, "Functional & State");

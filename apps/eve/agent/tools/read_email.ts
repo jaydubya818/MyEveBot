@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -12,7 +13,7 @@ parseAddress,
 import { agentName } from "../lib/owner";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("read_email", defineTool({
   approval: ownerOnly,
   description: `Read a full email conversation from ${agentName()}'s inbox: every message in the thread with its sender, recipients, date, and body. Get thread ids from list_emails or search_emails. Reading does not change labels. Mark-read and replies require a qualified write adapter and are currently unavailable.`,
   inputSchema: z.object({
@@ -55,4 +56,4 @@ export default defineTool({
       messages,
     };
   },
-});
+}));

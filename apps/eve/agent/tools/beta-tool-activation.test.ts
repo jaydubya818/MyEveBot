@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import work from "./engineering_work.ts";
-import direct from "./engineering_direct.ts";
+import { resolveForSession as work } from "./engineering_work.ts";
+import { resolveForSession as direct } from "./engineering_direct.ts";
 import { checkCapabilityAvailability } from "../../lib/capability-registry.ts";
 afterEach(() => vi.unstubAllEnvs());
 const ctx = () => ({
@@ -34,32 +34,26 @@ for (const [name, definition] of [
     expect(checkCapabilityAvailability("tool." + name)?.status).toBe(
       "available",
     );
-    const tool = (await definition.events["step.started"]!(
-      {},
-      ctx() as never,
-    )) as any;
+    const tool = (await definition(ctx() as never)) as any;
     expect(tool).toBeTruthy();
     expect(tool.availableInSubagents).toBe(false);
     vi.stubEnv("VERCEL_ENV", "production");
     expect(
-      await definition.events["step.started"]!({}, ctx() as never),
+      await definition(ctx() as never),
     ).toBeNull();
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("MYEVE_ENGINEERING_MODE", "");
     expect(
-      await definition.events["step.started"]!({}, ctx() as never),
+      await definition(ctx() as never),
     ).toBeNull();
   });
   it(`${name} rejects unauthenticated discovery and execution`, async () => {
     enabled();
     const context = ctx();
-    const tool = (await definition.events["step.started"]!(
-      {},
-      context as never,
-    )) as any;
+    const tool = (await definition(context as never)) as any;
     const anonymous = { session: { id: "test", auth: { current: null } } };
     expect(
-      await definition.events["step.started"]!({}, anonymous as never),
+      await definition(anonymous as never),
     ).toBeNull();
     await expect(
       tool.execute(
@@ -73,10 +67,7 @@ for (const [name, definition] of [
   it(`${name} rejects switched owners and unsupported operations before effects`, async () => {
     enabled();
     const context = ctx();
-    const tool = (await definition.events["step.started"]!(
-      {},
-      context as never,
-    )) as any;
+    const tool = (await definition(context as never)) as any;
     const other = ctx();
     other.session.auth.current.principalId = "other";
     await expect(
@@ -99,10 +90,7 @@ for (const [name, definition] of [
 it("direct execution rejects a different selected Work before binding or effects", async () => {
   enabled();
   const context = ctx();
-  const tool = (await direct.events["step.started"]!(
-    {},
-    context as never,
-  )) as any;
+  const tool = (await direct(context as never)) as any;
   const other = ctx();
   other.session.auth.current.attributes.myeveEngineeringWorkId =
     "22222222-2222-4222-8222-222222222222";
@@ -119,10 +107,7 @@ it("tool discovery cannot preserve availability after runtime disablement", asyn
   ] as const) {
     vi.stubEnv("VERCEL_ENV", "preview");
     const context = ctx();
-    const tool = (await definition.events["step.started"]!(
-      {},
-      context as never,
-    )) as any;
+    const tool = (await definition(context as never)) as any;
     vi.stubEnv("VERCEL_ENV", "production");
     await expect(
       tool.execute(

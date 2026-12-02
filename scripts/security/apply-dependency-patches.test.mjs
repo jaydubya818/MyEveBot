@@ -9,7 +9,7 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'reviewed-patches-')), packages = {};
   await mkdir(join(root, 'patches'));
-  for (const [name, version, manifest] of [['sprintf-js', '1.1.3', 'sprintf-js-1.1.3.json'], ['eve', '0.66.3', 'eve-node-esm-compat.json']]) {
+  for (const [name, version, manifest] of [['sprintf-js', '1.1.3', 'sprintf-js-1.1.3.json'], ['eve', '1.0.0', 'eve-node-esm-compat.json']]) {
     const directory = join(root, 'node_modules', name), original = `original-${name}`, fixed = `reviewed-${name}`;
     await mkdir(directory, { recursive: true }); await writeFile(join(directory, 'package.json'), JSON.stringify({ name, version }));
     await writeFile(join(directory, 'module.js'), original); await writeFile(join(root, 'patches', name+'.js'), fixed);

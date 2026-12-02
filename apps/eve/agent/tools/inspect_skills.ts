@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -14,7 +15,7 @@ import { personalSkillContentHash } from "../../lib/skill-content-hash";
 import { skillEvalExecutionAvailable } from "../../lib/skill-eval-runner";
 import { SKILL_AGENTS } from "../../lib/skill-manager-types";
 
-export default defineTool({
+export default withSofieToolPolicy("inspect_skills", defineTool({
   description:
     "Inspect available skills, their real agent assignments, observed use, and latest routing eval results.",
   inputSchema: z.object({
@@ -61,4 +62,4 @@ export default defineTool({
       evalExecutionStatus: skillEvalExecutionAvailable() ? "ready" : "ci_only",
     };
   },
-});
+}));

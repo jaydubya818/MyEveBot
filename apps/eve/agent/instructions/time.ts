@@ -8,8 +8,7 @@ const TIMEZONE = "America/Toronto";
 // prompt cache on nearly every turn (measured: 0 cache-read tokens across a
 // minute boundary, full re-ingest). Hour granularity caps that at one miss
 // per hour; the exact minute comes from the client context or `date`.
-function currentTimeBlock(): string {
-  const now = new Date();
+function currentTimeBlock(now: Date): string {
   const date = now.toLocaleDateString("en-CA", { timeZone: TIMEZONE, dateStyle: "full" });
   const hour = now.toLocaleTimeString("en-CA", { timeZone: TIMEZONE, hour: "numeric" });
   return [
@@ -21,8 +20,4 @@ function currentTimeBlock(): string {
 
 // Still resolved on turn.started so long-lived sessions stay fresh; the
 // coarse granularity is what keeps it prompt-cache friendly.
-export default defineDynamic({
-  events: {
-    "turn.started": () => defineInstructions({ markdown: currentTimeBlock() }),
-  },
-});
+export default defineDynamic((ctx) => defineInstructions({ content: currentTimeBlock(ctx.now) }));

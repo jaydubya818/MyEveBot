@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import {
 } from "../lib/knowledge-context.ts";
 import { ownerOnly } from "../lib/owner-gate.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("record_preference", defineTool({
   approval: ownerOnly,
   description:
     "Record a preference explicitly stated by the owner in structured Knowledge. Do not infer preferences from observations or imported documents. Use supersedesId for an explicit replacement of an earlier preference.",
@@ -31,4 +32,4 @@ export default defineTool({
       });
     });
   },
-});
+}));

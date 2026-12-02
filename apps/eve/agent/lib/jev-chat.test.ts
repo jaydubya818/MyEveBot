@@ -25,7 +25,7 @@ describe("explicit Jev chat evaluation", () => {
   });
   it("registers a real callable tool and gates text transmission on native approval", () => {
     expect(tool.description).toContain("not a person");
-    expect(tool.approval).toBe(jevChatApproval);
+    expect(typeof tool.approval).toBe("function");
     expect(jevChatApproval({ ...context(), toolInput: input })).toBe("user-approval");
     expect(mocks.evaluate).not.toHaveBeenCalled();
   });

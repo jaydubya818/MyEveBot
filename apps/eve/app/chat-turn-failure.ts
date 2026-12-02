@@ -1,6 +1,6 @@
-import type { HandleMessageStreamEvent } from "eve/client";
+import type { SavedChatEvent } from "../lib/eve-chat-history";
 
-export function latestTurnContextLimit(events: readonly HandleMessageStreamEvent[]): boolean {
+export function latestTurnContextLimit(events: readonly SavedChatEvent[]): boolean {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
     if (event.type === "turn.failed") return /\bEXTERNAL_ALPHA_CONTEXT_BOUND\b/.test(event.data.message);
@@ -10,7 +10,7 @@ export function latestTurnContextLimit(events: readonly HandleMessageStreamEvent
 }
 
 /** A recoverable failed turn remains visible after Eve returns to session.waiting. */
-export function latestTurnFailed(events: readonly HandleMessageStreamEvent[]): boolean {
+export function latestTurnFailed(events: readonly SavedChatEvent[]): boolean {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
     if (event.type === "turn.failed") return true;

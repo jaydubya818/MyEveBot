@@ -65,7 +65,7 @@ const profileJson = {
 };
 const profile = hostedProfileSchema.parse(profileJson);
 const binding = { ...stage3.binding, workId: "33333333-3333-4333-8333-333333333333" };
-const files: Record<string, Buffer> = { "dist/index.html": Buffer.from('<!doctype html><script src="/assets/app.js"></script>'), "dist/assets/app.js": Buffer.from("document.body.textContent='small dashboard'") };
+const files: Record<string, Buffer> = { "dist/index.html": Buffer.from('<!doctype html><html><body><script type="module" src="/assets/app.js"></script></body></html>'), "dist/assets/app.js": Buffer.from("document.body.textContent='small dashboard'") };
 const inventory = { schema: "myeve.dashboard.build-inventory/v1", scope: "BROWSER_BUILD_ONLY", sourceCommit: candidate.commit, sourceTree: candidate.tree, lockSha256: h("a"),
   node: "v24.0.0", files: Object.entries(files).map(([path, b]) => ({ path, bytes: b.length, sha256: sha(b) })), independentVerification: "NOT_ESTABLISHED", signedResult: false, releaseQualified: false };
 
@@ -199,6 +199,68 @@ describe.skipIf(!connection)("hosted private beta end to end over a local fake m
     });
     expect(script.status).toBe(200);
     expect(await script.text()).toBe(files["dist/assets/app.js"].toString());
+
+    const browserFixture = process.env.SOFIE_RESULTS_BROWSER_FIXTURE;
+    if (browserFixture) {
+      const origin = new URL(browserFixture);
+      if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || origin.pathname !== "/") {
+        throw new Error("Results browser fixture must be a disposable loopback Sofie server.");
+      }
+      const { chromium } = await import("@playwright/test");
+      const browser = await chromium.launch({ channel: "chrome", headless: true });
+      try {
+        const browserContext = await browser.newContext({ baseURL: origin.origin });
+        const page = await browserContext.newPage();
+        const observations: string[] = [];
+        browserContext.on("response", response => {
+          const url = new URL(response.url());
+          if (url.pathname.startsWith("/api/previews/")) observations.push(`${url.origin} ${response.status()} ${url.pathname.endsWith(".js") ? "asset" : "document"}`);
+        });
+        browserContext.on("requestfailed", request => {
+          const url = new URL(request.url());
+          if (url.pathname.startsWith("/api/previews/")) observations.push(`${url.origin} ${request.failure()?.errorText}`);
+        });
+        await page.goto("/login?returnTo=%2Fresults");
+        await page.getByLabel("Your access password").fill("isolated-eve-browser-fixture");
+        // Results uses the actual Sofie UI and the record the journey just wrote.
+        await browserContext.route("**/api/beta/results**", async route => {
+          await route.fulfill({ json: { results: [], hostedPreviews: [result] } });
+        });
+        await browserContext.route("**/api/previews/v1/**", async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== origin.origin && url.origin !== HOSTED) return route.abort();
+          const [_api, _previews, _v1, artifact, _g, grant, ...path] = url.pathname.split("/").slice(1);
+          const requested = new Request(HOSTED + url.pathname, {
+            headers: grant ? { origin: route.request().headers()["origin"] ?? "null" } : { cookie: `${WEB_SESSION_COOKIE}=${createWebSessionToken()}` },
+          });
+          const response = grant
+            ? await readPreview(requested, { params: Promise.resolve({ artifact, grant, path }) })
+            : await openPreview(requested, { params: Promise.resolve({ artifact }) });
+          const headers = Object.fromEntries(response.headers);
+          // Serve the grant on its signed fixture origin so the real CSP and
+          // opaque-origin module request are exercised in Chromium.
+          if (response.status === 303 && headers.location) headers.location = new URL(headers.location, HOSTED).href;
+          await route.fulfill({
+            status: response.status, headers,
+            body: Buffer.from(await response.arrayBuffer()),
+          });
+        });
+        await page.getByRole("button", { name: "Open Ava", exact: true }).click();
+        await page.waitForURL(url => url.pathname === "/results");
+        await page.getByText("Verified private preview", { exact: true }).waitFor();
+        const opened = browserContext.waitForEvent("page");
+        await page.getByRole("link", { name: "Open preview", exact: true }).click();
+        const preview = await opened;
+        try {
+          await preview.getByText("small dashboard", { exact: true }).waitFor({ timeout: 10000 });
+        } catch (error) {
+          throw new Error(`Fixture preview did not render. ${observations.join(", ")}. Browser origin: ${new URL(preview.url()).origin}`, { cause: error });
+        }
+        expect(new URL(preview.url()).pathname).toMatch(new RegExp(`^/api/previews/v1/${result.id}/g/`));
+      } finally {
+        await browser.close();
+      }
+    }
     expect(await worker.once()).toEqual([]);
     expect(forwarded.every(f => !f.includes("/artifact/"))).toBe(true);
   });

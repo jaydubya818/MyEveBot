@@ -1,9 +1,10 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { BUILTIN_SOLUTION_PACK_CATALOG } from "../../lib/builtin-solution-packs.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("list_solution_packs", defineTool({
   description: "List every built-in Solution Pack with exact tool-computed counts. With no packId, returns a compact complete inventory. Pass packId to inspect its domains, reusable Roles, Goal Templates, workflows, artifacts, metrics, and approval boundaries. Solution Packs recommend work; discovery does not create Agents, grant capabilities, or execute actions.",
   inputSchema: z.object({
     packId: z.string().min(1).max(100).optional(),
@@ -51,4 +52,4 @@ export default defineTool({
       authorityNotice,
     };
   },
-});
+}));

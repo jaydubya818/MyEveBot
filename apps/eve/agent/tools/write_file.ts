@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 import { writeFile } from "eve/tools/write_file";
 
@@ -6,7 +7,7 @@ import { ActionGateway } from "../../lib/action-gateway.ts";
 import { toolActionRequest } from "../lib/action-context.ts";
 import { getComputerSandbox, requireComputerCapability } from "../lib/computer-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("write_file", defineTool({
   description: writeFile.description,
   inputSchema: writeFile.inputSchema,
   async execute(input, ctx) {
@@ -30,4 +31,4 @@ export default defineTool({
       read:async path=>sandbox.readTextFile({path}),
     }),ctx.abortSignal);
   },
-});
+}));

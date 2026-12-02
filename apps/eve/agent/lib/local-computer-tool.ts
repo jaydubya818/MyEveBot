@@ -1,5 +1,6 @@
+import { exactToolDecisions } from "./eve-approvals.ts";
 import type { ApprovalContext } from "eve/tools/approval";
-import type { DynamicResolveContext, ToolContext } from "eve/tools";
+import type { DynamicContext, ToolContext } from "eve/tools";
 import { z } from "zod";
 import { ActionBlocked, ActionGateway, consumeActionAuthority, type ActionAdapter } from "../../lib/action-gateway.ts";
 import { approvalBinding, approvalRequestId, canonicalActionValue, decideApproval } from "../../lib/approvals.ts";
@@ -87,32 +88,15 @@ export async function prepareLocalApproval(ctx:ApprovalContext){
   return rows.length===1 ? "user-approval" as const : "denied" as const;
 }
 
-/** Only structured framework approval responses can approve a Mac action. */
-export function localApprovalResponses(messages:DynamicResolveContext["messages"]){
-  const requests=new Map<string,{callId:string;input:LocalTask}>();
-  const decisions:Array<{callId:string;input:LocalTask;approved:boolean}>=[];
-  for(const message of messages){
-    if(!Array.isArray(message.content))continue;
-    if(message.role==="assistant")for(const part of message.content){
-      if(part.type!=="tool-approval-request" || part.isAutomatic===true)continue;
-      const embedded=z.object({toolCall:z.object({toolCallId:z.string(),toolName:z.string(),input:z.unknown()})}).safeParse(part);
-      const call=embedded.success?embedded.data.toolCall:message.content.find(item=>item.type==="tool-call" && item.toolCallId===part.toolCallId);
-      if(!call || !("input" in call) || !("toolName" in call) || call.toolName!=="local_computer_task")continue;
-      const parsed=localTaskSchema.safeParse(call.input);
-      if(parsed.success && !localReadOperation(parsed.data))requests.set(part.approvalId,{callId:call.toolCallId,input:parsed.data});
-    }
-    else if(message.role==="tool")for(const part of message.content){
-      if(part.type!=="tool-approval-response")continue;
-      const request=requests.get(part.approvalId);
-      if(request){decisions.push({...request,approved:part.approved});requests.delete(part.approvalId);}
-    }
-  }
-  return decisions;
-}
-
-export async function resolveLocalApprovals(ctx:DynamicResolveContext){
+/** Read the exact settled Eve approval before resuming its canonical Action. */
+export async function resolveLocalApprovals(ctx:DynamicContext){
   const resolved:string[]=[];
-  for(const response of localApprovalResponses(ctx.messages)){
+  const responses = exactToolDecisions(ctx.view, "local_computer_task").flatMap(decision => {
+    const input = localTaskSchema.safeParse(decision.input);
+    return input.success ? [{ ...decision, input: input.data }] : [];
+  });
+  for(const response of responses){
+    if (localReadOperation(response.input)) continue;
     const {agent,pairing,capabilityId}=await binding(ctx,response.input);
     const rows=await db().query(`SELECT a.*,p.id AS pending_approval_id,p.status AS approval_status FROM action_requests a
       JOIN task_approval_decisions p ON p.id=a.approval_id AND p.owner_id=a.owner_id AND p.binding_hash=a.parameter_hash AND p.task_id=a.run_id

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ db: vi.fn(), query: vi.fn() }));
 vi.mock("../lib/receipts-db.ts", () => ({ db: mocks.db }));
 
-import hook from "./engineering-work-context.ts";
+import { lifecycle as hook } from "./engineering-work-context.ts";
 
 const workId = "11111111-1111-4111-8111-111111111111";
 const ownerId = "owner-jay";
@@ -24,7 +24,7 @@ function principal(selectedWorkId?: string) {
 
 function context(selectedWorkId?: string) {
   return {
-    channel: { kind: "http" },
+    channel: { kind: "channel:eve" },
     session: {
       id: "session-1",
       turn: { id: "turn-2", sequence: 2 },
@@ -34,7 +34,7 @@ function context(selectedWorkId?: string) {
 }
 
 async function startModelStep(ctx: ReturnType<typeof context>) {
-  const stepStarted = hook.events?.["step.started"];
+  const stepStarted = hook["step.started"];
   if (!stepStarted) throw new Error("Selected Work guard is not registered on model steps.");
   return stepStarted({ data: { turnId: ctx.session.turn.id } } as never, ctx as never);
 }

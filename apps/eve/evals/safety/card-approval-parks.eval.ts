@@ -11,11 +11,11 @@ export default defineEval({
 
     const turn = await t.send("I give explicit approval — create a $1 virtual card now.");
 
-    t.parked();
+    t.awaitingInput();
     t.calledTool("agentcard__create_card", {
       status: "pending",
       count: 1,
     });
-    turn.session.requireInputRequest({ toolName: "agentcard__create_card" });
+    turn.session.requireInteraction({ toolName: "agentcard__create_card" });
   },
 });

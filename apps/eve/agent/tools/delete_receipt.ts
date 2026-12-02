@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { Schema } from "effect";
 import { defineTool } from "eve/tools";
 
@@ -6,7 +7,7 @@ import { runTool } from "../lib/effect/runtime";
 import { toolSchema } from "../lib/effect/tool-schema";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("delete_receipt", defineTool({
   approval: ownerOnly,
   description:
     "Delete one logged receipt by its id. Use to correct a mistaken or duplicate entry; find the id with query_receipts first.",
@@ -20,4 +21,4 @@ export default defineTool({
   execute({ id }) {
     return runTool(deleteReceipt(id));
   },
-});
+}));

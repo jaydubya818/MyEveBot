@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { defineTool } from "eve/tools";
 
 import { agentcardAttachmentStatus } from "../lib/effect/agentcard";
@@ -5,7 +6,7 @@ import { runTool } from "../lib/effect/runtime";
 import { EmptyToolInput, toolSchema } from "../lib/effect/tool-schema";
 import { ownerOnly } from "../lib/owner-gate";
 
-export default defineTool({
+export default withSofieToolPolicy("check_card_attachment", defineTool({
   approval: ownerOnly,
   description:
     "Check whether the connected owner finished the secure Agentcard card-attachment link. Use when the owner says it is done, or after a minute or two. This never reads card details beyond brand and last four.",
@@ -25,4 +26,4 @@ export default defineTool({
         return `${result.message} Fall back to fund_agentcard_wallet, then create the card over Agentcard MCP.`;
     }
   },
-});
+}));

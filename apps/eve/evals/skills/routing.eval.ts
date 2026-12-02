@@ -26,9 +26,9 @@ export default installedSkills.map((skill) =>
           `${SKILL_EVAL_MESSAGE_PREFIX} This is a routing-only check. Identify and load the single best project skill for the following user request, then briefly state the workflow without performing it: ${prompt}`,
         );
         session.succeeded();
-        session.loadedSkill(skill.name, { count: 1 });
+        session.calledSkill(skill.name, { count: 1 });
         session.maxToolCalls(1);
-        session.noFailedActions();
+        session.noFailedCalls();
       }
     },
   }),

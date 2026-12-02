@@ -41,7 +41,7 @@ vi.mock("../../lib/myapps/hosting.ts", () => ({
     };
   },
 }));
-import definition from "./installed_apps.ts";
+import { resolveForSession as definition } from "./installed_apps.ts";
 const context = () => ({
   session: {
     id: "session-a",
@@ -55,8 +55,8 @@ const context = () => ({
     },
   },
 });
-const tool = async (ctx = context()) =>
-  (definition as any).events["step.started"]({}, ctx);
+const tool = async (ctx = context()): Promise<any> =>
+  definition(ctx as never);
 const id = "11111111-1111-4111-8111-111111111111",
   appId = "app_" + "a".repeat(32);
 beforeEach(() => {

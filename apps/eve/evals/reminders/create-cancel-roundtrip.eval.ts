@@ -33,7 +33,7 @@ export default defineEval({
         count: 1,
       });
       t.calledTool("cancel_reminder");
-      t.noFailedActions();
+      t.noFailedCalls();
       t.succeeded();
     } finally {
       // Direct cleanup is a backstop for assertion/model failures after the

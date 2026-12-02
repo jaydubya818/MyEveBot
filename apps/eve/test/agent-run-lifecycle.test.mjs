@@ -8,7 +8,7 @@ test("persistent Agent runs use Eve's durable turn id", async () => {
     "utf8",
   );
 
-  assert.match(source, /bindExecutorRun\(ctx\.session\.id, durableTurnId\(event\),/);
+  assert.match(source, /bindExecutorRun\(ctx\.session\.id, durableTurnId\(ctx\.turn\?\.id\),/);
   assert.match(source, /typeof turnId !== "string"/);
   assert.doesNotMatch(source, /bindExecutorRun\(ctx\.session\.id, String\(ctx\.messages\.length\),/);
   assert.match(source, /reconcileStaleAgentRuns\(ownerId, ctx\.session\.id\)/);

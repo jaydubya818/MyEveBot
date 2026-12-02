@@ -6,8 +6,8 @@ vi.mock("eve/client",()=>({Client:class{sessions={attach:f.attach};}}));
 import {cancelOwnerRuntime} from "./worker.ts";
 beforeEach(()=>{vi.clearAllMocks();f.query.mockResolvedValue([{session_id:"session",dispatch_id:"dispatch"}]);f.attach.mockReturnValue({cancel:f.cancel});});
 describe("current Eve cancellation responses",()=>{
- it.each([{status:"accepted",sessionId:"session"},{status:"no_active_turn"}])("records a terminal acknowledgement for %j",async result=>{
-  f.cancel.mockResolvedValue(result);await cancelOwnerRuntime("owner","run","agent");
+ it.each(["completed","cancelled"])("records a terminal acknowledgement for %j",async result=>{
+  f.cancel.mockResolvedValue({sessionId:"session",result:async()=>({status:result})});await cancelOwnerRuntime("owner","run","agent");
   expect(f.attach).toHaveBeenCalledWith("session");
   expect(f.query.mock.calls.some(([sql])=>sql.includes("SET cancel_acknowledged_at"))).toBe(true);
  });

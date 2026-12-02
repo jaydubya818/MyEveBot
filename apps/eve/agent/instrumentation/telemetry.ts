@@ -63,7 +63,7 @@ export default defineInstrumentation({
   tracePolicy: () => ({ emit: true, recordInputs: RECORD_IO, recordOutputs: RECORD_IO }),
   events: {
     "model.call.started"(event) {
-      if (!raindrop) return;
+      if (!raindrop || !event.scope.turnId) return;
       trace.getActiveSpan()?.setAttributes({
         "raindrop.event_id": raindropEventId(event.scope.sessionId, event.scope.turnId),
         "raindrop.convo_id": event.scope.sessionId,

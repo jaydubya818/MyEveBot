@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { Schema } from "effect";
 import { defineTool } from "eve/tools";
 import { denyUnqualifiedExecutor } from "../lib/unqualified-executor.ts";
@@ -17,7 +18,7 @@ const Input = Schema.Struct({
   ),
 });
 
-export default defineTool({
+export default withSofieToolPolicy("start_agentcard_phone_verification", defineTool({
   approval: (context) => guestDenial(context) ?? "user-approval",
   description:
     "Send the connected owner a one-time phone verification code when card attachment reports phone_number is missing. The owner must provide the number; never invent one. Follow with verify_agentcard_phone when they read the code back.",
@@ -25,4 +26,4 @@ export default defineTool({
   async execute({ phone_number }, gatewayContext) {
     return denyUnqualifiedExecutor(gatewayContext, "tool.start_agentcard_phone_verification");
   },
-});
+}));

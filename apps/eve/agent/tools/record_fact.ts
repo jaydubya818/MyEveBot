@@ -1,3 +1,4 @@
+import { withSofieToolPolicy } from "../lib/sofie-tool-policy.ts";
 import { runExternalAlphaTool } from "../../lib/external-alpha/tool-authority.ts";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import {
   knowledgeActor,
 } from "../lib/knowledge-context.ts";
 
-export default defineTool({
+export default withSofieToolPolicy("record_fact", defineTool({
   description:
     "Record a durable owner-scoped factual assertion with confidence and provenance. Do not use for guesses, observations, or preferences.",
   inputSchema: z.object({
@@ -29,4 +30,4 @@ export default defineTool({
       });
     });
   },
-});
+}));

@@ -14,33 +14,29 @@ const SKILLS_TIMEOUT_MS = 2000;
 // first reply; the saved procedures are short, so inlining them is cheaper
 // than a sandbox round-trip. Resolving on session.started means a skill
 // created mid-conversation applies from the next session onward.
-export default defineDynamic({
-  events: {
-    "session.started": async (_event, ctx) => {
-      if(omitDeploymentInstructions(ctx))return null;
-      if(ownerRuntimeFromAuth(ctx.session.auth))return null;
-      let skills;
-      try {
-        skills = await withTimeout(skillStore.list(), SKILLS_TIMEOUT_MS, "Skill list");
-      } catch {
-        return null;
-      }
-      if (skills.length === 0) return null;
+export default defineDynamic(async (ctx) => {
+  if(omitDeploymentInstructions(ctx))return null;
+  if(ownerRuntimeFromAuth(ctx.session.auth))return null;
+  let skills;
+  try {
+    skills = await withTimeout(skillStore.list(), SKILLS_TIMEOUT_MS, "Skill list");
+  } catch {
+    return null;
+  }
+  if (skills.length === 0) return null;
 
-      const sections = skills.map(
-        (skill) => `### ${skill.name}\nWhen to use: ${skill.description}\n\n${skill.markdown}`,
-      );
+  const sections = skills.map(
+    (skill) => `### ${skill.name}\nWhen to use: ${skill.description}\n\n${skill.markdown}`,
+  );
 
-      return defineInstructions({
-        markdown: `
+  return defineInstructions({
+    content: `
 ## Saved skills
 
 The user has saved these reusable procedures. When a request matches a
 skill's "When to use" line, follow that skill's steps.
 
 ${sections.join("\n\n")}
-        `.trim(),
-      });
-    },
-  },
+    `.trim(),
+  });
 });
