@@ -57,7 +57,7 @@ const root = new URL('../../../', import.meta.url);
 test('the shell dependency resolves the patched XML parser and XML conversion still works', async () => {
   const fromShell = createRequire(require.resolve('just-bash'));
   const manifest = JSON.parse(await readFile(new URL('node_modules/fast-xml-parser/package.json', root), 'utf8'));
-  assert.equal(manifest.version, '5.12.0');
+  assert.equal(manifest.version, '5.12.1');
   assert.equal(fromShell.resolve('fast-xml-parser'), require.resolve('fast-xml-parser'));
   const xml = '<dashboard title="health"><build>ready</build></dashboard>';
   const { XMLParser } = fromShell('fast-xml-parser');
@@ -69,6 +69,21 @@ test('the shell dependency resolves the patched XML parser and XML conversion st
   const result = await shell.exec('yq -p xml -o json . /document.xml');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { dashboard: { build: 'ready', '+@title': 'health' } });
+});
+
+test('the shell HTTP guard resolves patched Undici and rejects loopback before transport', async () => {
+  const fromShell = createRequire(require.resolve('just-bash'));
+  const fromGuard = createRequire(fromShell.resolve('guarded-fetch'));
+  assert.equal(fromGuard('undici/package.json').version, '7.30.1');
+  const { guardedFetch, isGuardedFetchError } = fromShell('guarded-fetch');
+  let sent = false;
+  await assert.rejects(guardedFetch('http://127.0.0.1/', {
+    fetch: async () => {
+      sent = true;
+      return new Response();
+    },
+  }), isGuardedFetchError);
+  assert.equal(sent, false);
 });
 
 test('sprintf mitigation rejects amplification before invoking argument callbacks', async () => {
@@ -184,7 +199,7 @@ test('Queue, telemetry CLI and shell resolve the exact reviewed matcher with equ
   for (const [parent,version] of [['@vercel/queue','0.7.0'],['braintrust','3.32.0'],['just-bash','3.6.1']]) {
     assert.equal(lock.packages[(parent === 'just-bash' ? 'apps/eve/' : '') + 'node_modules/' + parent].version,version,'Parent changes require renewed scoped compatibility review');
     const consumer = createRequire(require.resolve(parent));
-    assert.equal(consumer('minimatch/package.json').version,'11.0.1',parent);
+    assert.equal(consumer('minimatch/package.json').version,'11.0.10',parent);
     const cjs = consumer('minimatch');
     for (const [path,pattern,expected] of cases) {
       assert.equal(cjs.minimatch(path,pattern),expected,`${parent}: ${path} ${pattern}`);
@@ -196,11 +211,14 @@ test('Queue, telemetry CLI and shell resolve the exact reviewed matcher with equ
 test('globparts amplification stays bounded when level-two optimization is explicitly enabled', async () => {
   const {spawnSync} = await import('node:child_process');
   const program = `import assert from 'node:assert/strict';import {Minimatch} from 'minimatch';
-    const bounded=new Minimatch(Array(8).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64});
-    assert.equal(bounded.set.length,64);
+    assert.throws(
+      ()=>new Minimatch(Array(8).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}),
+      {name:'RangeError',message:/too many patterns/}
+    );
     const small=new Minimatch('{entry,*}/{0..9}',{optimizationLevel:2});assert.equal(small.set.length,10);
-    const large=new Minimatch('{entry,*}/{0..999}',{optimizationLevel:2});assert.equal(large.set.length,2000);
-    assert.equal(large.match('entry/5'),true);assert.equal(large.match('other/999'),true);assert.equal(large.match('.hidden/5'),false);
+    const large=new Minimatch('{entry,*}/{0..999}',{optimizationLevel:2});assert.ok(large.set.length<=2000);
+    assert.equal(large.match('entry/5'),true);assert.equal(large.match('other/999'),true);
+    assert.equal(large.match('.hidden/5'),false);assert.equal(large.match('entry/1000'),false);
     console.log('bounded');`;
   const result = spawnSync(process.execPath,['--max-old-space-size=128','--input-type=module','-e',program],{
     cwd:new URL('../../../',import.meta.url),encoding:'utf8',timeout:5000,killSignal:'SIGKILL',maxBuffer:16384,
