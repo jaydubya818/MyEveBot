@@ -11,7 +11,8 @@ async function start(page) {
 async function send(page,text){await page.getByRole('textbox',{name:'Message Ava',exact:true}).fill(text);await page.getByRole('button',{name:'Send',exact:true}).click();}
 test('durable chat creates a session, reloads, and sends a follow-up without duplicating replies',async({page})=>{
  const posts=[];page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname.startsWith('/eve/v1/session'))posts.push(new URL(r.url()).pathname);});
- await start(page);await send(page,'fixture hello');
+ const query = 'fixture hello ' + require('node:crypto').randomUUID();
+ await start(page);await send(page,query);
  await expect(page.getByText('Migration fixture reply.',{exact:true})).toHaveCount(1,{timeout:45000});
  await page.reload();await expect(page.getByText('Migration fixture reply.',{exact:true})).toHaveCount(1);
  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeVisible();
@@ -19,6 +20,15 @@ test('durable chat creates a session, reloads, and sends a follow-up without dup
  await expect(page.getByText('Migration fixture reply.',{exact:true})).toHaveCount(2,{timeout:45000});
  expect(posts.filter(path=>path==='/eve/v1/session')).toHaveLength(1);
  expect(posts.filter(path=>/^\/eve\/v1\/session\/[^/]+$/.test(path))).toHaveLength(1);
+ const search = needle => page.evaluate(async value => {
+   const response = await fetch('/api/threads/search?q=' + encodeURIComponent(value));
+   if (!response.ok) throw Error('Thread search returned ' + response.status);
+   return (await response.json()).results;
+ }, needle);
+ await expect.poll(async () => (await search(query)).length).toBe(1);
+ const [thread] = await search(query);
+ expect(thread.snippet).toContain(query);
+ expect((await search('Migration fixture reply.')).some(result => result.id === thread.id)).toBe(true);
 });
 test('structured question resumes after the owner answers',async({page})=>{
  await start(page);await send(page,'fixture question');
@@ -46,7 +56,7 @@ test('cancel settles the running turn and permits another message',async({page})
 test('a pre-upgrade conversation stays readable after reload', async ({ page }) => {
   await start(page);
   const id = require('node:crypto').randomUUID();
-  const title = 'Saved before Eve 1.0';
+  const title = 'Saved before Eve 1.0 ' + id.slice(0, 8);
   const timestamp = Date.now();
   const payload = {
       title, updatedAt: timestamp, renamed: true,
@@ -55,7 +65,11 @@ test('a pre-upgrade conversation stays readable after reload', async ({ page }) 
         session: { sessionId: 'retired-fixture-session', streamIndex: 4 },
         events: [
           { type: 'session.started', data: {} },
-          { type: 'message.received', data: { message: 'Original owner message', turnId: 'turn-0' } },
+          { type: 'message.received', data: { message: 'Original owner message', turnId: 'turn-0', parts: [
+            { type: 'text', text: 'Original owner message' },
+            { type: 'file', filename: 'Archived attachment.pdf', mediaType: 'application/pdf', size: 8 },
+          ] } },
+          { type: 'message.received', data: { message: 'Private background task prompt', kind: 'execution.background_task', turnId: 'turn-0' } },
           { type: 'message.completed', data: { message: 'Original Sofie reply', turnId: 'turn-0' } },
           { type: 'turn.completed', data: { turnId: 'turn-0' } },
         ],
@@ -73,5 +87,7 @@ test('a pre-upgrade conversation stays readable after reload', async ({ page }) 
   await page.getByRole('button', { name: new RegExp('^(Unread activity )?' + title) }).first().click();
   await expect(page.getByText('Original owner message', { exact: true })).toBeVisible();
   await expect(page.getByText('Original Sofie reply', { exact: true })).toBeVisible();
+  await expect(page.getByText('Archived attachment.pdf', { exact: true })).toBeVisible();
+  await expect(page.getByText('Private background task prompt', { exact: true })).toHaveCount(0);
   expect(oldEveRequests).toEqual([]);
 });

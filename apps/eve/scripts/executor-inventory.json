@@ -5,7 +5,7 @@
     "agent/agent.ts": {
       "classification": "INTERNAL",
       "reason": "Framework window unchanged; alpha wrapper enforces byte admission before dispatch. First-thread insertion does not overwrite owner/Agent/Role and conflicting persisted bindings deny. Evidence: persistent-agent and session-settings PostgreSQL regressions. Reviewed build packaging only: retain the existing locked js-tiktoken vocabulary as a traced runtime package using Eve externalDependencies, avoiding the reproduced oversized bundled AST conversion failure. Tokenization bytes and owner, alpha, accounting and execution boundaries remain unchanged. QDEV installation (MYEVE_QDEV_ENABLED=true): the first branch of every model selection is the pre-model ingress policy (lib/qualification/ingress.ts); it admits only the authenticated human owner's host-configured myeve-qdev conversation model and refuses before any provider, legacy ledger, Work or agent lookup, and with no Gateway fallback. Evidence: agent.qdev-ingress.test.ts drives the actual agent module (first request, post-tool continuation, stream; Q2/foreign/expired/revoked/delegated/mixed). An explicitly opted-in and bound hosted tester uses the deterministic QDEV model through the tester admission check. Other external-alpha installations retain their existing model restrictions. P0 chat routing 20261117 (claude/p0-chat-routing-20261117; fresh-context adversarial review of the first cut applied, NOT independently re-reviewed after its fixes): QDEV installations: every dispatch is still admitted by the QDEV host first (qdevTurnSelection). A JOURNEY turn can only reach the host's myeve-qdev model. A turn the message hook positively recorded as CHAT, in an owner-request installation, takes the installation's ordinary chat selection wrapped by qdevChatTurnModel (journey tool withheld and refused); under external alpha that selection is still only the budgeted external-alpha model. Missing/stale record, pending journey readback, frozen installation or any refusal stays on the free model. Bypass tests: agent.qdev-ingress.test.ts (chat, follow-ups after a plan, forged/stale record, unadmitted principals, frozen, tester).",
-      "sha256": "baba6bd374875e3385a383187758c7cece807b611ed56dc56e3371b170498df1"
+      "sha256": "ac10311a059e5a22120b01fa2877827e897768bb4682c4211dd4ba971008958d"
     },
     "agent/channels/agentphone-voice.ts": {
       "classification": "BLOCKED",
@@ -2648,7 +2648,7 @@
     "lib/threads-db.ts": {
       "classification": "INTERNAL",
       "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "dba323c10ddd2deed3dae9ebf4fcb3714e58c4318315edd4d6cece29b282047d"
+      "sha256": "85a6ee7317042d04a0b291936895be9adacf3eefece2c9ac97ae7b59f17dc771"
     },
     "lib/utils.ts": {
       "classification": "INTERNAL",
@@ -2668,7 +2668,7 @@
     "lib/voice/bridge.ts": {
       "classification": "INTERNAL",
       "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "304d24a6a2a27c6ae5312529dc95ab2d6de02031ea7a0b43ccdb716f49ecaf89"
+      "sha256": "ab39dc45c829e54f88177a27ee2ddf749f5f0111bd4ab249d48f777e83ef5f67"
     },
     "lib/voice/dispatch.ts": {
       "classification": "INTERNAL",
@@ -5088,18 +5088,42 @@
     },
     "agent/lib/sofie-tool-policy.ts": {
       "classification": "ENFORCED",
-      "reason": "Approvals check the current owner, active Agent capabilities and Routine manifest before the existing per-action policy.",
-      "sha256": "705e68dfe3a85ccb1d35987e2c7b0d5a6b239882cec42d3cd0405f8a372df746"
+      "reason": "Agent and Routine permissions gate workflow approvals, provider-managed search, skill catalog calls, and authored tools before external execution.",
+      "sha256": "b56905dd5c1bd6c8328fbc22a5f9da8a5acaa291901196e53125316ee01ffecd"
     },
     "lib/eve-chat-history.ts": {
       "classification": "READ_ONLY",
       "reason": "Projects stored conversation facts and keeps historical interactions read-only.",
-      "sha256": "b693ab2d5b463e9fb601cf8c0d67fd92fff0f3d28d86df128ed12d2d31ec683e"
+      "sha256": "f8341dd78be5b856066cce99a9142e317addbf351b1b3364d5f942ee4720d4b8"
     },
     "agent/lib/eve-approvals.ts": {
       "classification": "ENFORCED",
       "reason": "Reads only an exact settled Eve tool approval and accepts responses only from the requesting owner.",
       "sha256": "6f2f098a1968ec9780a57602476437093785df3faad50afadd39a4575c9cedd1"
+    },
+    "agent/tools/edit_file.ts": {
+      "classification": "BLOCKED",
+      "reason": "The default Eve file editor is disabled. The principal tool surface uses the existing scoped file writer; QA remains read-only.",
+      "sha256": "eaae69827db6f3e6532fc8353e8d485c31cd09260fa48655c3096306d8c4326b",
+      "disposition": "blocked"
+    },
+    "agent/subagents/functional-state/tools/edit_file.ts": {
+      "classification": "BLOCKED",
+      "reason": "The default Eve file editor is disabled. The principal tool surface uses the existing scoped file writer; QA remains read-only.",
+      "sha256": "eaae69827db6f3e6532fc8353e8d485c31cd09260fa48655c3096306d8c4326b",
+      "disposition": "blocked"
+    },
+    "agent/subagents/trust-resilience/tools/edit_file.ts": {
+      "classification": "BLOCKED",
+      "reason": "The default Eve file editor is disabled. The principal tool surface uses the existing scoped file writer; QA remains read-only.",
+      "sha256": "eaae69827db6f3e6532fc8353e8d485c31cd09260fa48655c3096306d8c4326b",
+      "disposition": "blocked"
+    },
+    "agent/subagents/ux-accessibility/tools/edit_file.ts": {
+      "classification": "BLOCKED",
+      "reason": "The default Eve file editor is disabled. The principal tool surface uses the existing scoped file writer; QA remains read-only.",
+      "sha256": "eaae69827db6f3e6532fc8353e8d485c31cd09260fa48655c3096306d8c4326b",
+      "disposition": "blocked"
     }
   }
 }

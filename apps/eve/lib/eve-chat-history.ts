@@ -40,12 +40,30 @@ function archiveMessages(events: readonly SavedChatEvent[]): EveMessage[] {
     }
     flush();
     if (event.type !== "message.received" && event.type !== "message.completed") continue;
+    if (event.type === "message.received" && event.data.kind === "execution.background_task") continue;
     const text = event.data?.message;
-    if (typeof text !== "string" || !text) continue;
+    const parts: EveMessage["parts"][number][] = [];
+    if (event.type === "message.received" && Array.isArray(event.data.parts) && event.data.parts.length) {
+      for (const part of event.data.parts) {
+        if (part?.type === "text" && typeof part.text === "string") {
+          parts.push({ type: "text", text: part.text });
+        } else if (part?.type === "file" && typeof part.mediaType === "string") {
+          parts.push({
+            type: "file", mediaType: part.mediaType,
+            ...(typeof part.filename === "string" ? { filename: part.filename } : {}),
+            ...(typeof part.size === "number" ? { size: part.size } : {}),
+            ...(typeof part.url === "string" ? { url: part.url } : {}),
+          });
+        }
+      }
+    } else if (typeof text === "string" && text) {
+      parts.push({ type: "text", text });
+    }
+    if (!parts.length) continue;
     messages.push({
       id: `archived-${index}`,
       role: event.type === "message.received" ? "user" : "assistant",
-      parts: [{ type: "text", text }],
+      parts,
       metadata: { imported: true, status: "complete", turnId: typeof event.data.turnId === "string" ? event.data.turnId : undefined },
     });
   }

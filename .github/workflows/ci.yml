@@ -74,8 +74,25 @@ jobs:
       - name: Apply and verify reviewed dependency source mitigation
         run: npm run postinstall && npm run security:patches
 
-      - name: Build the owner fixture app (no secrets, no DB)
-        run: npm run build --workspace=eve-agent
+      - name: Build the owner fixture app and local Eve runtime (no secrets or DB)
+        run: |
+          npm run build --workspace=eve-agent
+          npm exec --workspace=eve-agent -- eve build
+
+      - name: Verify compiled editor and QA tool restrictions
+        run: |
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          const manifest = require('./apps/eve/.output/.eve/compile/compiled-agent-manifest.json');
+          assert.equal(manifest.config.approval, true);
+          assert.equal(manifest.tools.some(tool => tool.name === 'edit_file'), false);
+          assert.equal(manifest.tools.some(tool => tool.name === 'write_file'), true);
+          assert.equal(manifest.subagents.length, 3);
+          for (const { name, agent } of manifest.subagents) {
+            const canWrite = agent.tools.some(tool => ['edit_file', 'write_file', 'bash'].includes(tool.name));
+            assert.equal(canWrite, false, name);
+          }
+          NODE
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium

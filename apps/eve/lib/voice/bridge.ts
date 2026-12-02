@@ -59,7 +59,8 @@ export function transcriptFromEvents(events: readonly SavedChatEvent[]): Transcr
         typeof event.data.value === "string" && event.data.value) {
       entries.push({ role: "assistant", text: event.data.value, at: 0 });
     }
-    if (event.type === "message.received" && typeof event.data.message === "string" && event.data.message.length > 0) {
+    if (event.type === "message.received" && event.data.kind !== "execution.background_task" &&
+        typeof event.data.message === "string" && event.data.message.length > 0) {
       entries.push({ role: "user", text: event.data.message, at: 0 });
     }
     if (

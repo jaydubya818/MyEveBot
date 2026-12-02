@@ -143,6 +143,18 @@ describe("synthetic events + filtering", () => {
       { role: "assistant", text: "hello!", at: 0 },
     ]);
   });
+  it("reopens a mixed legacy and Eve 1.0 voice transcript without internal prompts", () => {
+    const meta = { position: { line: 1, index: 0 } };
+    expect(transcriptFromEvents([
+      ev("message.received", { message: "previous voice message", turnId: "old" }),
+      ev("message.received", { message: "internal prompt", kind: "execution.background_task", turnId: "old" }),
+      { type: "delivery.consumed", data: { parts: [{ kind: "text", text: "new voice message" }] }, meta },
+      { type: "content.completed", data: { kind: "text", phase: "reply", value: "new reply" },
+        meta: { position: { line: 2, index: 0 } } },
+    ]).map(entry => [entry.role, entry.text])).toEqual([
+      ["user", "previous voice message"], ["user", "new voice message"], ["assistant", "new reply"],
+    ]);
+  });
 });
 
 describe("describeHandshakeFailure", () => {

@@ -1,5 +1,6 @@
 import { defineTool, type ToolContext, type ToolDefinition } from "eve/tools";
 import type { ApprovalPolicy } from "eve/tools/approval";
+import type { gateway } from "ai";
 
 import { effectiveCapability } from "../../lib/agents.ts";
 import { CAPABILITY_DEFINITIONS, BROWSER_TOOL_CAPABILITIES } from "../../lib/capability-registry.ts";
@@ -33,6 +34,7 @@ function policyMap(): Record<string, string> {
 const TOOL_POLICY = policyMap();
 
 export async function sofieToolDenial(toolName: string, session: Pick<ToolContext["session"], "id" | "auth">) {
+  if (toolName === "eve__skill") toolName = "load_skill";
   const capabilityId = TOOL_POLICY[toolName];
   if (!capabilityId) return;
   const ownerId = session.auth.current?.principalId;
@@ -57,6 +59,48 @@ export async function sofieToolDenial(toolName: string, session: Pick<ToolContex
   if (!agent) return;
   const decision = effectiveCapability(agent, capabilityId);
   return decision.allowed ? undefined : decision.reason ?? `Capability unavailable for ${agent.name}.`;
+}
+
+export const sofieAgentApproval: ApprovalPolicy = async ({ toolName, session }) => {
+  if (toolName !== "workflow") return;
+  const reason = await sofieToolDenial(toolName, session);
+  if (reason) return { type: "denied", reason };
+};
+
+type SofieModel = ReturnType<typeof gateway>;
+type ModelOptions = Parameters<SofieModel["doGenerate"]>[0];
+type StreamPart = Awaited<ReturnType<SofieModel["doStream"]>>["stream"] extends ReadableStream<infer Part> ? Part : never;
+const CATALOG_TOOLS = new Set(["web_search", "eve__skill"]);
+
+// Eve's approval callback does not cover skill loads or provider-run search.
+// Filter both before dispatch and reject any unoffered catalog call on return.
+export async function scopeSofieCatalog(
+  options: ModelOptions, session: Pick<ToolContext["session"], "id" | "auth">,
+) {
+  const available = new Set<string>();
+  const tools = await Promise.all((options.tools ?? []).map(async tool => {
+    if (!CATALOG_TOOLS.has(tool.name)) return tool;
+    if (await sofieToolDenial(tool.name, session)) return undefined;
+    available.add(tool.name);
+    return tool;
+  }));
+  const check = (toolName: string) => {
+    if (CATALOG_TOOLS.has(toolName) && !available.has(toolName)) {
+      throw new Error("Tool is outside the Sofie capability policy.");
+    }
+  };
+  if (options.toolChoice?.type === "tool") check(options.toolChoice.toolName);
+  const scoped = { ...options, tools: options.tools && tools.filter(tool => tool !== undefined) };
+  return { options: scoped, check };
+}
+
+export function guardSofieCatalogStream(stream: ReadableStream<StreamPart>, check: (toolName: string) => void) {
+  return stream.pipeThrough(new TransformStream<StreamPart, StreamPart>({
+    transform(part, controller) {
+      if (part.type === "tool-call" || part.type === "tool-input-start") check(part.toolName);
+      controller.enqueue(part);
+    },
+  }));
 }
 
 

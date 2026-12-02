@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { BROWSER_TOOL_CAPABILITIES, CAPABILITY_DEFINITIONS } from "../lib/capability-registry.ts";
@@ -17,7 +17,12 @@ const registeredTools = CAPABILITY_DEFINITIONS.filter(
 const governedBrowserTools = Object.entries(BROWSER_TOOL_CAPABILITIES)
   .filter(([, id]) => CAPABILITY_DEFINITIONS.some(capability => capability.id === id))
   .map(([name]) => `agent/tools/browser__${name}.ts`);
-const missing = authoredTools.filter((file) => !registeredTools.includes(file) && !governedBrowserTools.includes(file));
+const unregistered = authoredTools.filter((file) => !registeredTools.includes(file) && !governedBrowserTools.includes(file));
+const missing = (await Promise.all(unregistered.map(async (file) => {
+  const source = await readFile(path.join(eveRoot, file), "utf8");
+  // A standalone framework disable marker exposes no callable capability.
+  return /^import \{ disableTool \} from "eve\/tools";\s*export default disableTool\(\);\s*$/.test(source) ? null : file;
+}))).filter((file) => file !== null);
 const stale = registeredTools.filter((file) => !authoredTools.includes(file));
 const duplicateIds = CAPABILITY_DEFINITIONS.map((capability) => capability.id).filter(
   (id, index, all) => all.indexOf(id) !== index,

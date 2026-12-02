@@ -19,6 +19,7 @@ import { runs, type SessionView } from "eve/events";
 import { qdevInstallation, qdevTurnSelection } from "../lib/qualification/ingress.ts";
 import { qdevChatTurnModel } from "../lib/qualification/turn-route.ts";
 import { recordedQdevTurn } from "./lib/qdev-turn.ts";
+import { guardSofieCatalogStream, scopeSofieCatalog, sofieAgentApproval } from "./lib/sofie-tool-policy.ts";
 
 import { clientTurnSettings, primaryChatSettings, rememberedChatSettings, resolveSessionAgent } from "./lib/session-settings.ts";
 
@@ -58,6 +59,7 @@ export default defineAgent({
   // catalog. Use a conservative known window so compaction can compile and
   // starts early enough even when the selected model supports a larger one.
   model: defineDynamic(resolveSofieModel),
+  approval: sofieAgentApproval,
 });
 
 function resolveSofieModel(ctx: Parameters<Parameters<typeof defineDynamic>[0]>[0]) {
@@ -137,8 +139,20 @@ function resolveSofieModel(ctx: Parameters<Parameters<typeof defineDynamic>[0]>[
       const model=typeof value==='string'?gateway(value):value;
       return qdev?qdevChatTurnModel(model):model; };
     return {model:{specificationVersion:'v4' as const,provider:'myeve-scoped-selection',modelId:'authenticated-scope',supportedUrls:{},
-      doGenerate:async(options:Parameters<ReturnType<typeof gateway>['doGenerate']>[0])=>(await resolve(options)).doGenerate(options),
-      doStream:async(options:Parameters<ReturnType<typeof gateway>['doStream']>[0])=>(await resolve(options)).doStream(options)},
+      async doGenerate(options: Parameters<ReturnType<typeof gateway>["doGenerate"]>[0]) {
+        const model = await resolve(options);
+        const scoped = await scopeSofieCatalog(options, ctx.session);
+        const result = await model.doGenerate(scoped.options);
+        for (const part of result.content) if (part.type === "tool-call") scoped.check(part.toolName);
+        return result;
+      },
+      async doStream(options: Parameters<ReturnType<typeof gateway>["doStream"]>[0]) {
+        const model = await resolve(options);
+        const scoped = await scopeSofieCatalog(options, ctx.session);
+        const result = await model.doStream(scoped.options);
+        return { ...result, stream: guardSofieCatalogStream(result.stream, scoped.check) };
+      },
+    },
       // Eve estimates its full catalog before the alpha wrapper removes
       // unavailable capabilities. Keep the existing framework token window;
       // alpha admission separately enforces 32,000 bytes before any dispatch.

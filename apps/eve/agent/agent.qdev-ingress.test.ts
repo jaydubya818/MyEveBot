@@ -6,7 +6,7 @@ const probe = vi.hoisted(() => ({ gateway: 0, legacy: 0, qdev: [] as string[], a
 vi.mock('./lib/qdev-turn.ts', () => ({ recordedQdevTurn: () => probe.recorded, qdevChatTurn: () => probe.recorded?.route === 'CHAT', recordQdevTurn: (r: unknown) => { probe.recorded = r; } }));
 const legacy = () => { probe.legacy++; throw Error('legacy path must not run in a QDEV installation'); };
 vi.mock('eve', () => ({ defineAgent: (value: unknown) => value, defineDynamic: (value: unknown) => value }));
-vi.mock('ai', () => ({ gateway: () => ({ specificationVersion: 'v4', provider: 'gateway', modelId: 'generic', doGenerate: async (options: any) => { probe.gateway++; probe.sent.push(options); return { content: [], usage: {} }; }, doStream: async (options: any) => { probe.gateway++; probe.sent.push(options); return {}; } }), wrapLanguageModel: (x: any) => x.model }));
+vi.mock('ai', () => ({ gateway: () => ({ specificationVersion: 'v4', provider: 'gateway', modelId: 'generic', doGenerate: async (options: any) => { probe.gateway++; probe.sent.push(options); return { content: [], usage: {} }; }, doStream: async (options: any) => { probe.gateway++; probe.sent.push(options); return { stream: new ReadableStream({ start: controller => controller.close() }) }; } }), wrapLanguageModel: (x: any) => x.model }));
 vi.mock('../lib/external-alpha/policy.ts', () => ({ externalAlphaInstallation: () => process.env.TEST_ALPHA === 'true', externalAlphaPolicy: () => ({ ownerId: 'owner' }) }));
 vi.mock('../lib/qualification/hosted-profile.ts', async (original) => ({
   ...await original<typeof import('../lib/qualification/hosted-profile.ts')>(),
@@ -40,7 +40,7 @@ const toolContinuation = { prompt: [{ role: 'user', content: [{ type: 'text', te
 const principal = (id = 'owner', attributes: Record<string, unknown> = {}) => ({ principalId: id, principalType: 'user', authenticator: 'myeve-web-session', attributes: { owner: 'true', ...attributes } });
 const context = (p: any = principal(), extra: Record<string, unknown> = {}) => ({ session: { id: 'session-1', auth: { current: p, initiator: p }, ...extra }, messages: [] });
 const fakeModel = (stepKey: string) => ({ specificationVersion: 'v4', provider: 'myeve-qdev', modelId: 'scoped', supportedUrls: {},
-  doGenerate: async () => { probe.qdev.push('generate:' + stepKey); return { content: [], usage: {} }; }, doStream: async () => { probe.qdev.push('stream:' + stepKey); return {}; } });
+  doGenerate: async () => { probe.qdev.push('generate:' + stepKey); return { content: [], usage: {} }; }, doStream: async () => { probe.qdev.push('stream:' + stepKey); return { stream: new ReadableStream({ start: controller => controller.close() }) }; } });
 const state = { live: true, configured: 'owner' as string | null, owner: 'owner', provider: 'myeve-qdev', routing: false };
 const source = {
   enabled: () => state.live,
@@ -246,7 +246,7 @@ it('hosted tester: a chat turn uses only the budgeted external-alpha model (its 
   vi.stubEnv('MYEVE_HOSTED_PROFILE', JSON.stringify({ role: 'TESTER', ownerId: 'owner', installationId: 'tester-1' }));
   state.routing = true;
   let alpha = 0;
-  probe.alpha = () => ({ specificationVersion: 'v4', provider: 'myeve-external-alpha', modelId: 'budgeted', doGenerate: async (options: any) => { alpha++; probe.sent.push(options); return { content: [], usage: {} }; }, doStream: async () => ({}) });
+  probe.alpha = () => ({ specificationVersion: 'v4', provider: 'myeve-external-alpha', modelId: 'budgeted', doGenerate: async (options: any) => { alpha++; probe.sent.push(options); return { content: [], usage: {} }; }, doStream: async () => ({ stream: new ReadableStream({ start: controller => controller.close() }) }) });
   const { dispatch } = await load(true);
   received('hello - what model is this?');
   expect(await dispatch(context(), turn(u('hello - what model is this?')))).toBe('CALLED');
@@ -255,7 +255,7 @@ it('hosted tester: a chat turn uses only the budgeted external-alpha model (its 
   received('Build me a React dashboard');
   expect(await dispatch(context(), turn(u('Build me a React dashboard')))).toBe('CALLED');
   expect(probe.admit).toHaveBeenCalledTimes(1); expect(probe.qdev).toHaveLength(1);
-  probe.alpha = () => ({ specificationVersion: 'v4', provider: 'gateway', modelId: 'unbudgeted', doGenerate: async () => { alpha++; return {}; }, doStream: async () => ({}) });
+  probe.alpha = () => ({ specificationVersion: 'v4', provider: 'gateway', modelId: 'unbudgeted', doGenerate: async () => { alpha++; return {}; }, doStream: async () => ({ stream: new ReadableStream({ start: controller => controller.close() }) }) });
   received('hello');
   expect(await dispatch(context(), turn(u('hello')))).toBe('EXTERNAL_ALPHA_PAID_PATH_DENIED:agent-model-selection');
   expect(alpha).toBe(1); expect(probe.gateway).toBe(0);
