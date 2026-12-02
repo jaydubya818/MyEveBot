@@ -84,7 +84,8 @@
       "claude/sofie-hosted-integrated-20261110": false,
       "claude/sofie-owner-integrated-20261116": false,
       "claude/p0-chat-routing-20261117": false,
-      "codex/production-integration-20261128": false
+      "codex/production-integration-20261128": false,
+      "codex/mc-readback-plan-binding-20261202": false
     }
   },
   "functions": {
