@@ -70,6 +70,10 @@ page between taps, and tolerates asynchronous count badges in Manage labels.
 
 ## Sofie Plan to verified Results
 
+The **sofie-eve-acceptance** job in GitHub's CI workflow runs these checks and
+the Eve 1.0 durable-session spec on the pull request's head commit. It starts
+with a disposable PostgreSQL database and applies the checked-in migrations.
+
 The owner journey and hosted preview suites use disposable PostgreSQL and
 fixture transports. They exercise the Eve model selector and exact Confirm,
 then the signed verifier and private preview contracts. The fixtures replace
@@ -79,8 +83,9 @@ Use the authenticated browser fixture above with `MYEVE_SESSION_FIXTURE=1`.
 Set `SOFIE_RESULTS_BROWSER_FIXTURE` to its loopback origin to have Chromium
 open the signed fixture artifact from Sofie's Results UI.
 
-From the repository root, with `SOFIE_TEST_PG` pointing to the disposable
-loopback admin database, run:
+From the repository root, set `SOFIE_TEST_PG` to the disposable admin database
+URL with host `127.0.0.1`. Keep `localhost` in the browser server's database URL.
+Run:
 
 ```sh
 MYEVE_ISOLATED_COHORT_TEST_DATABASE="$SOFIE_TEST_PG" node --import tsx --test \
@@ -89,7 +94,7 @@ MYEVE_ISOLATED_COHORT_TEST_DATABASE="$SOFIE_TEST_PG" node --import tsx --test \
 
 MAILBOX_TEST_DATABASE_URL="$SOFIE_TEST_PG" \
 MYEVE_EXTERNAL_ALPHA_TEST_DATABASE="$SOFIE_TEST_PG" \
-SOFIE_RESULTS_BROWSER_FIXTURE="http://127.0.0.1:3273" \
+SOFIE_RESULTS_BROWSER_FIXTURE="http://127.0.0.1:3073" \
 npm test --workspace eve-agent -- lib/qualification/hosted-journey.integration.test.ts \
   lib/qualification/hosted-confirmation.integration.test.ts --testTimeout 45000
 ```

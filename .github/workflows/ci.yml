@@ -86,7 +86,7 @@ jobs:
 
       - name: Wait for fixture server to be ready
         run: |
-          for i in $(seq 1 30); do
+          for ((attempt = 0; attempt < 30; attempt++)); do
             if curl -sf http://127.0.0.1:3091/api/auth/status >/dev/null 2>&1; then
               exit 0
             fi
@@ -104,6 +104,71 @@ jobs:
         with:
           name: playwright-fixture-artifacts
           path: output/playwright/beta-product-experience/
+          retention-days: 3
+
+  sofie-eve-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: blocker_fixes
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d blocker_fixes"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MYEVE_ISOLATED_COHORT_TEST_DATABASE: postgres://postgres@127.0.0.1:5432/postgres
+      MYEVE_EXTERNAL_ALPHA_TEST_DATABASE: postgres://postgres@127.0.0.1:5432/postgres
+      MAILBOX_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+      MYEVE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/blocker_fixes
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run postinstall && npm run security:patches
+      - name: Real Eve definitions and owner Plan-to-verifier contracts
+        run: >-
+          node --import tsx --test
+          apps/eve/test/private-beta-owner-journey.integration.mjs
+          apps/eve/test/qualification-runtime-ports.integration.mjs
+      - run: npx playwright install --with-deps chrome
+      - name: Durable chat, owner approval, and signed Results preview with local fixtures
+        working-directory: apps/eve
+        env:
+          MYEVE_SESSION_FIXTURE: '1'
+          SOFIE_RESULTS_BROWSER_FIXTURE: http://127.0.0.1:3073
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          DATABASE_URL="$MYEVE_TEST_DATABASE_URL" node --require ./test/browser/local-transport.cjs scripts/migrate-database.ts
+          cp test/browser/eve-session-fixture.ts agent/agent.ts
+          cp test/browser/eve-approval-fixture.ts agent/tools/migration_approval_probe.ts
+          node test/browser/local-server.cjs > "$RUNNER_TEMP/sofie-eve-fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            if curl -fsS --max-time 90 "$SOFIE_RESULTS_BROWSER_FIXTURE/login" >/dev/null; then break; fi
+            kill -0 "$fixture_pid"
+            sleep 1
+          done
+          curl -fsS --max-time 60 "$SOFIE_RESULTS_BROWSER_FIXTURE/api/auth/status" >/dev/null
+          npx playwright test test/browser/eve-session.spec.cjs --config test/browser/playwright.config.cjs
+          npm test -- lib/qualification/hosted-journey.integration.test.ts lib/qualification/hosted-confirmation.integration.test.ts --testTimeout 45000
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: sofie-eve-fixture-log
+          path: ${{ runner.temp }}/sofie-eve-fixture.log
           retention-days: 3
 
   postgres-validation:
