@@ -11,6 +11,19 @@ function result() {
     observedAt: Date.now(), freshUntil: Date.now() + 10000, assertions: [], reasons: ["CURRENT_INDEPENDENT_VERIFICATION_REQUIRED"], workOrders: [], executionAuthority: "NONE", explanation: "Factory narrative says success." };
 }
 const render = (response: unknown) => renderToStaticMarkup(<EnterpriseMissionCard input={input} output={{ receipt: { response } }} />);
+const draftRead = {mission:{id:'mission',title:'Owner draft',state:'DRAFT',budgetUsd:0,spentUsd:0},plan:null,plans:[],workOrders:[],blockers:[],needsYou:'Prepare a Plan before execution.',resultProof:{status:'NOT_AVAILABLE',reason:'COMPLETED_RESULT_REQUIRES_SCOPED_READ',references:[]},truncated:false,executionAuthority:'NONE',explanation:'Draft only.'};
+it('renders canonical draft status when the SDK retains an omitted nullable model field', () => {
+  const html=renderToStaticMarkup(<EnterpriseMissionCard input={{operation:'enterprise.read',proposalId:'proposal',missionId:'mission'}} output={{receipt:{response:draftRead}}} />);
+  expect(html).toContain('Observed status: DRAFT');
+  expect(html).toContain('No WorkOrders have been created yet.');
+});
+it.each([
+  {operation:'enterprise.read',proposalId:'proposal'},
+  {operation:'enterprise.read',proposalId:'proposal',missionId:'foreign'},
+  {operation:'enterprise.read',proposalId:'proposal',missionId:'mission',proposalDigest:digest},
+])('keeps invalid identities and mixed operation inputs hidden: %j', invalid => {
+  expect(renderToStaticMarkup(<EnterpriseMissionCard input={invalid} output={{receipt:{response:draftRead}}} />)).toBe('');
+});
 it("does not promote narrative or unavailable evidence into PASS", () => {
   const html = render(result());
   expect(html).toContain("No enterprise PASS is established");

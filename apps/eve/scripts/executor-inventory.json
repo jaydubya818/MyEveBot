@@ -2437,8 +2437,8 @@
     },
     "lib/readiness.ts": {
       "classification": "INTERNAL",
-      "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "e0266f8ca58766bfd16eb6c981865d40eef6e69fc90d52ad1da67f274ab220eb"
+      "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards. Reviewed owner installation readiness: reject missing, foreign, malformed or expired configuration metadata in the diagnostic status before the existing catalog probe. No execution ports, credential values, grants, provider fallback or admission policy changed. Covered by readiness.test.ts, including expiry boundary and unchanged normal catalog probe.",
+      "sha256": "5a6e6ea10451c05203b7edd9c9790d5883eaa27e4e1ad9a195425a0c9969d0f2"
     },
     "lib/relay/artifacts.ts": {
       "classification": "ENFORCED",
@@ -4312,8 +4312,8 @@
     },
     "agent/tools/mission_control.ts": {
       "classification": "ENFORCED",
-      "reason": "Thin ownerOnly tool delegates to executeEnterpriseTool; unavailable to subagents. Adapter enforces configured exact owner web session, current initiator, primary Agent, ActionGateway and both authority handles. Owner proposal authorization and Result acceptance stay in canonical MissionControl. Eight missioncontrol-consumer denial/signature tests and hosted 15-check consumer qualification cover this isolated draft/read boundary; no production activation. Owner-only, unavailable to subagents; strict installed preparation input delegates to the separately reviewed canonical gateway adapter. Owner approval remains in MissionControl; no tool can approve its own request.",
-      "sha256": "0c239cd8068b818c161aeb9a7be6475f858f8d3b3e1b2f8b881a7a272f6789b2"
+      "reason": "Thin ownerOnly tool delegates to executeEnterpriseTool; unavailable to subagents. Adapter enforces configured exact owner web session, current initiator, primary Agent, ActionGateway and both authority handles. Owner proposal authorization and Result acceptance stay in canonical MissionControl. Eight missioncontrol-consumer denial/signature tests and hosted 15-check consumer qualification cover this isolated draft/read boundary; no production activation. Owner-only, unavailable to subagents; strict installed preparation input delegates to the separately reviewed canonical gateway adapter. Owner approval remains in MissionControl; no tool can approve its own request. Independently reviewed provider-compatible flat object schema preserves the canonical strict union and existing call shape. Actual pinned-framework schema validation and execution reject invalid per-operation inputs; ownerOnly and subagent exclusion unchanged. No new execution or acceptance authority. Model-boundary normalization fills only omitted nullable inspect selectors and current-plan read digest; strict canonical validation still rejects mixed operations, missing required identities and nonzero budgets. Seven additional actual-framework regressions cover omissions and fail-closed negatives; no owner, gateway, execution or subagent authority changes. Shared browser-safe model normalization keeps execution and persisted card inputs consistent; only omitted nullable inspect/read fields default to null before unchanged strict validation. Real model execution succeeded; four renderer regressions reproduce the saved-argument display defect and retain invalid identity/mixed-field denials.",
+      "sha256": "6f0ff72ecd20823550ee22bc71a346eae6938fc0a686dbed5ce5ef9270422698"
     },
     "lib/missioncontrol/consumer.ts": {
       "classification": "ENFORCED",
@@ -4322,8 +4322,8 @@
     },
     "lib/missioncontrol/contracts.ts": {
       "classification": "NOT_APPLICABLE",
-      "reason": "Pure strict input/response schemas and shared Result integrity validation for isolated zero-budget drafts and exact recorded evidence; no IO. No owner identity, approval or execution grant input is accepted. Assertion WorkOrder and verification Attempt relationships are checked without requiring equality of legitimately distinct gate receipt IDs. Signed consumer and card regressions reject forged PASS, wrong Plan, foreign WorkOrder/Attempt bindings and stale observations; only authenticated fresh consumer reads establish current evidence.",
-      "sha256": "569dc832f79bfb159c7126c49924fb453ead2dffc5510a23ea4e6cb4214216ff"
+      "reason": "Pure strict input/response schemas and shared Result integrity validation for isolated zero-budget drafts and exact recorded evidence; no IO. No owner identity, approval or execution grant input is accepted. Assertion WorkOrder and verification Attempt relationships are checked without requiring equality of legitimately distinct gate receipt IDs. Signed consumer and card regressions reject forged PASS, wrong Plan, foreign WorkOrder/Attempt bindings and stale observations; only authenticated fresh consumer reads establish current evidence. Exports the unchanged zero-budget proposal validator for the provider object schema; no contract fields, constraints or wire behavior changed. Independent source review and provider-schema regression tests pass. Shared browser-safe model normalization keeps execution and persisted card inputs consistent; only omitted nullable inspect/read fields default to null before unchanged strict validation. Real model execution succeeded; four renderer regressions reproduce the saved-argument display defect and retain invalid identity/mixed-field denials.",
+      "sha256": "3c7be1caf443731628112787bf87d64edf0995bad15ca0c7fcf5b7de9c783ed6"
     },
     "lib/missioncontrol/owner-review-link.ts": {
       "classification": "NOT_APPLICABLE",
