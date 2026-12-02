@@ -43,7 +43,8 @@ export function EnterpriseMissionCard({ input, output, onRefresh }: { input: unk
   }
   if (request.operation === "enterprise.read") {
     const status = readResponse.safeParse(receipt.response);
-    if (!status.success || status.data.mission.id !== request.missionId) return null;
+    if (!status.success || status.data.mission.id !== request.missionId
+      || (request.expectedPlanDigest !== null && status.data.plan?.digest !== request.expectedPlanDigest)) return null;
     const s = status.data;
     return <section aria-label="Enterprise Mission status" className={shell}>
       <h3 className="font-semibold">{s.mission.title}</h3><p>Observed status: {s.mission.state}</p>

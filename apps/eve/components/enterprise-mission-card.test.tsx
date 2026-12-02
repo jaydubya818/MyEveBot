@@ -24,6 +24,20 @@ it.each([
 ])('keeps invalid identities and mixed operation inputs hidden: %j', invalid => {
   expect(renderToStaticMarkup(<EnterpriseMissionCard input={invalid} output={{receipt:{response:draftRead}}} />)).toBe('');
 });
+const readPlan = {id:'plan',revision:1,status:'DRAFT',digest,milestones:[]};
+const renderRead = (response: unknown, expectedPlanDigest: string | null) => renderToStaticMarkup(
+  <EnterpriseMissionCard input={{operation:'enterprise.read',proposalId:'proposal',missionId:'mission',expectedPlanDigest}} output={{receipt:{response}}} />,
+);
+it.each([
+  {...draftRead,plan:{...readPlan,digest:'sha256:'+'2'.repeat(64)}},
+  draftRead,
+])('withholds a saved status that cannot satisfy the exact requested Plan digest', response => {
+  expect(renderRead(response,digest)).toBe('');
+});
+it('renders the matching Plan and permits an explicit current-Plan read', () => {
+  expect(renderRead({...draftRead,plan:readPlan},digest)).toContain('Plan revision 1: DRAFT');
+  expect(renderRead({...draftRead,plan:{...readPlan,digest:'sha256:'+'2'.repeat(64)}},null)).toContain('Plan revision 1: DRAFT');
+});
 it("does not promote narrative or unavailable evidence into PASS", () => {
   const html = render(result());
   expect(html).toContain("No enterprise PASS is established");
