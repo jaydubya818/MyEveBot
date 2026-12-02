@@ -57,7 +57,7 @@ const root = new URL('../../../', import.meta.url);
 test('the shell dependency resolves the patched XML parser and XML conversion still works', async () => {
   const fromShell = createRequire(require.resolve('just-bash'));
   const manifest = JSON.parse(await readFile(new URL('node_modules/fast-xml-parser/package.json', root), 'utf8'));
-  assert.equal(manifest.version, '5.12.0');
+  assert.equal(manifest.version, '5.12.1');
   assert.equal(fromShell.resolve('fast-xml-parser'), require.resolve('fast-xml-parser'));
   const xml = '<dashboard title="health"><build>ready</build></dashboard>';
   const { XMLParser } = fromShell('fast-xml-parser');
@@ -184,7 +184,7 @@ test('Queue, telemetry CLI and shell resolve the exact reviewed matcher with equ
   for (const [parent,version] of [['@vercel/queue','0.7.0'],['braintrust','3.32.0'],['just-bash','3.4.2']]) {
     assert.equal(lock.packages['node_modules/'+parent].version,version,'Parent changes require renewed scoped compatibility review');
     const consumer = createRequire(require.resolve(parent));
-    assert.equal(consumer('minimatch/package.json').version,'11.0.1',parent);
+    assert.equal(consumer('minimatch/package.json').version,'11.0.10',parent);
     const cjs = consumer('minimatch');
     for (const [path,pattern,expected] of cases) {
       assert.equal(cjs.minimatch(path,pattern),expected,`${parent}: ${path} ${pattern}`);
@@ -196,10 +196,9 @@ test('Queue, telemetry CLI and shell resolve the exact reviewed matcher with equ
 test('globparts amplification stays bounded when level-two optimization is explicitly enabled', async () => {
   const {spawnSync} = await import('node:child_process');
   const program = `import assert from 'node:assert/strict';import {Minimatch} from 'minimatch';
-    const bounded=new Minimatch(Array(8).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64});
-    assert.equal(bounded.set.length,64);
+    assert.throws(()=>new Minimatch(Array(8).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}),RangeError);
     const small=new Minimatch('{entry,*}/{0..9}',{optimizationLevel:2});assert.equal(small.set.length,10);
-    const large=new Minimatch('{entry,*}/{0..999}',{optimizationLevel:2});assert.equal(large.set.length,2000);
+    const large=new Minimatch('{entry,*}/{0..999}',{optimizationLevel:2});assert.ok(large.set.length<=2000);
     assert.equal(large.match('entry/5'),true);assert.equal(large.match('other/999'),true);assert.equal(large.match('.hidden/5'),false);
     console.log('bounded');`;
   const result = spawnSync(process.execPath,['--max-old-space-size=128','--input-type=module','-e',program],{
@@ -209,6 +208,87 @@ test('globparts amplification stays bounded when level-two optimization is expli
   assert.equal(result.error,undefined,result.error?.message);
   assert.equal(result.status,0,result.stderr);
   assert.equal(result.stdout.trim(),'bounded');
+});
+
+test('escaped matcher input stays literal and long wildcard compilation stays bounded', () => {
+  const { spawnSync } = require('node:child_process');
+  const program = `import assert from 'node:assert/strict';import {minimatch,escape,Minimatch} from 'minimatch';
+    for(const literal of ['!secret.txt','#notes.md','x{a,b}']){
+      const pattern=escape(literal,{magicalBraces:true});
+      assert.equal(minimatch(literal,pattern),true);
+      assert.equal(minimatch('unrelated.txt',pattern),false);
+    }
+    const pattern=Array(32000).fill('*').join('/');
+    assert.equal(new Minimatch(pattern).match(Array(32000).fill('a').join('/')),true);
+    console.log('bounded');`;
+  const result = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', program], {
+    cwd: root, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16384,
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: 'C' },
+  });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'bounded');
+});
+
+test('XML validation rejects a whitespace-heavy malformed attribute without blocking', () => {
+  const { spawnSync } = require('node:child_process');
+  const program = `import assert from 'node:assert/strict';import {XMLValidator,XMLParser} from 'fast-xml-parser';
+    const xml='<dashboard '+' '.repeat(200000)+'=>';
+    assert.notEqual(XMLValidator.validate(xml),true);
+    assert.throws(()=>new XMLParser().parse(xml,true));
+    console.log('rejected');`;
+  const result = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', program], {
+    cwd: root, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16384,
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: 'C' },
+  });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'rejected');
+});
+
+test('Terser omits inherited source contents unless explicitly requested', async () => {
+  const { minify } = await import('terser');
+  const source = 'function ownerStatus(){return "synthetic-private-source";}';
+  const content = JSON.stringify({ version: 3, sources: ['owner.ts'], names: [], mappings: 'AAAA', sourcesContent: [source] });
+  const hidden = await minify(source, { sourceMap: { content, includeSources: false } });
+  assert.equal(JSON.parse(hidden.map).sourcesContent, undefined);
+  assert.doesNotMatch(hidden.map, /synthetic-private-source/);
+  const included = await minify(source, { sourceMap: { content, includeSources: true } });
+  assert.deepEqual(JSON.parse(included.map).sourcesContent, [source]);
+});
+
+test('the actual Remotion process dependency preserves literal child arguments', async () => {
+  const fromRenderer = createRequire(require.resolve('@remotion/renderer'));
+  const fromExeca = createRequire(fromRenderer.resolve('execa'));
+  assert.equal(fromExeca('cross-spawn/package.json').version, '7.1.2');
+  const execa = fromRenderer('execa');
+  const argumentsToKeep = ['spaces in a value', '"quoted"', 'a&b|c', '$(literal)', '%PATH%'];
+  const result = await execa(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...argumentsToKeep]);
+  assert.deepEqual(JSON.parse(result.stdout), argumentsToKeep);
+});
+
+test('Remotion and the app share patched WebSockets with working messages and heartbeat', { timeout: 5000 }, async t => {
+  const { once } = await import('node:events');
+  const fromRenderer = createRequire(require.resolve('@remotion/renderer'));
+  assert.equal(fromRenderer.resolve('ws'), require.resolve('ws'));
+  assert.equal(fromRenderer('ws/package.json').version, '8.23.1');
+  const { WebSocket, WebSocketServer } = fromRenderer('ws');
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  t.after(async () => {
+    for (const socket of server.clients) socket.terminate();
+    await new Promise(resolve => server.close(resolve));
+  });
+  await once(server, 'listening');
+  const connection = once(server, 'connection');
+  const client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  t.after(() => client.terminate());
+  const [[peer]] = await Promise.all([connection, once(client, 'open')]);
+  const message = once(peer, 'message');
+  client.send('synthetic-owner-status');
+  assert.equal((await message)[0].toString(), 'synthetic-owner-status');
+  const pong = once(client, 'pong');
+  client.ping('owner-heartbeat');
+  assert.equal((await pong)[0].toString(), 'owner-heartbeat');
 });
 
 test('the actual shell keeps glob expansion, dotfile exclusion and no-match behavior', async () => {

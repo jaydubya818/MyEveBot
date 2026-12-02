@@ -8,4 +8,4 @@ Before the correction, all four cases rendered a card. After the correction, mat
 | --- | --- |
 | ![Before: mismatched and missing Plans render](before.png) | ![After: only matching and current Plan reads render](after.png) |
 
-Validation: 43 targeted model/card tests, 615 Node tests passed (four existing skips), full typecheck and executor governance over 1003 classified sources. Independent source review: `NO_ACTIONABLE_FINDINGS`. Hosted checks are recorded on the pull request. This evidence does not claim a new production owner-flow run or deployment.
+Validation: 43 targeted model/card tests, 620 Node tests passed (four existing skips), full typecheck and executor governance over 1003 classified sources. Clean dependency audit: zero vulnerabilities; dependency details are in [the remediation record](../../../security/dependency-remediation-20261202.md). Independent card source review: `NO_ACTIONABLE_FINDINGS`. Hosted checks are recorded on the pull request. This evidence does not claim a new production owner-flow run or deployment.
