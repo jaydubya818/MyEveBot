@@ -95,6 +95,8 @@ export type RuntimeHostDeps = {
   fetcher?: typeof fetch;
   /** Opens a database from a runtime-supplied URL. Production: `pgExecutionDatabase`. */
   database(url: string): ExecutionDatabase;
+  /** Per-request accounting provisioning (cohort template URLs only): how long a confirmed request waits for its cohort, and the poll pause. */
+  provisioning?: { waitMs?: number; pollMs?: number; sleep?(ms: number): Promise<void> };
   /** Protected-custody ports (agent execution, Factory, verifier, MyApps). Absent or null keeps the installation disabled. */
   ports?(context: { bundle: QdevHostBundle; relay: RelayDeveloperTools; credential(name: string): string | undefined }): Promise<RuntimePorts | null>;
   /** The owner's durable Work storage frontdoor, used only to record inert, unfunded post-delivery improvement proposals. Absent disables proposals (progress stays available). */
@@ -121,10 +123,45 @@ const databaseUrl = (value: string | undefined) => {
   try { const url = new URL(value); return /^postgres(ql)?:$/.test(url.protocol) ? value : null; } catch { return null; }
 };
 
+/**
+ * Per-request accounting databases (owner-local bundles only). The accounting ledger keeps exactly one charter per database, so each confirmed
+ * request's cohort gets its own database. An accounting URL whose database name ends in `__cohort` is a template: the cohort's ledger is
+ * `<prefix>_c<cohort hex>` and `<prefix>__inbox` is the operator inbox where a confirmed request asks the owner's Mac to provision that cohort
+ * (the Mac re-derives the request from its own bundle before issuing anything). Any other URL is the single ledger, unchanged.
+ */
+export function cohortAccountingUrls(url: string, cohortId: string): { accounting: string; inbox: string | null } {
+  const parsed = new URL(url), name = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  if (!name.endsWith("__cohort")) return { accounting: url, inbox: null };
+  const prefix = name.slice(0, -"__cohort".length), hex = cohortId.replace(/-/g, "").toLowerCase();
+  if (!/^[a-z][a-z0-9_]{0,28}$/.test(prefix) || !/^[a-f0-9]{32}$/.test(hex)) throw Error("QDEV_ACCOUNTING_TEMPLATE");
+  const at = (database: string) => { const next = new URL(url); next.pathname = `/${database}`; return next.toString(); };
+  return { accounting: at(`${prefix}_c${hex}`), inbox: at(`${prefix}__inbox`) };
+}
+
 export function createRuntimeHostSource(deps: RuntimeHostDeps): QdevHostSource {
   const env = deps.env ?? process.env;
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { fingerprint: string; built: Promise<QdevHostMaterial | null> }>();
+  const waitMs = deps.provisioning?.waitMs ?? 120_000, pollMs = deps.provisioning?.pollMs ?? 2_000;
+  const sleep = deps.provisioning?.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+
+  /** A confirmed request's cohort, provisioned on demand: ask the operator inbox once, then wait (bounded) until the ledger reports it active. */
+  async function provisionedCohort(accounting: QualificationAccounting, inbox: ExecutionDatabase,
+    request: { cohortId: string; ownerId: string; planSha256: string; request: string }): Promise<void> {
+    const state = async () => { try { return (await accounting.status()).state; } catch { return null; } };  // no database / no charter yet -> null
+    let current = await state();
+    if (current === "active") return;
+    if (current !== null && current !== "inactive") throw Error("QDEV_ACCOUNTING_INACTIVE");               // paused, expired, revoked: never re-provisioned
+    await inbox.query("INSERT INTO provision_requests(cohort_id,owner_id,plan_sha256,request) VALUES($1,$2,$3,$4) ON CONFLICT (cohort_id) DO NOTHING",
+      [request.cohortId, request.ownerId, request.planSha256, request.request]);
+    for (const deadline = now() + waitMs; now() < deadline;) {
+      await sleep(pollMs);
+      current = await state();
+      if (current === "active") return;
+      if (current !== null && current !== "inactive") throw Error("QDEV_ACCOUNTING_INACTIVE");
+    }
+    throw Error("QDEV_ACCOUNTING_PROVISION_TIMEOUT");
+  }
 
   function bundleFor(ownerId: string): { raw: string; bundle: QdevHostBundle | OwnerLocalBundle } | null {
     const raw = env.MYEVE_QDEV_HOST_BUNDLE;
@@ -208,10 +245,12 @@ export function createRuntimeHostSource(deps: RuntimeHostDeps): QdevHostSource {
       if (!live()) return null;
       const derived = derivedRequestBundle(bundle, request), b = derived.bundle;
       const plan = validateJourneyPlan(b.plan);
-      const accounting = new QualificationAccounting(accountingDb, accountingCredential!, b.policy, journeyBinding(b.project));
+      const urls = cohortAccountingUrls(accountingUrl!, b.policy.cohortId);
+      const accounting = new QualificationAccounting(urls.inbox ? guarded(deps.database(urls.accounting)) : accountingDb, accountingCredential!, b.policy, journeyBinding(b.project));
       // The hosted launcher writes Work and submits the confirmation while constructing its ports.
       // Reject an unavailable accounting cohort before any of those effects.
-      if (hostedMarkerPresent(env) && (await accounting.status()).state !== "active")
+      if (urls.inbox) await provisionedCohort(accounting, guarded(deps.database(urls.inbox)), { cohortId: b.policy.cohortId, ownerId: b.ownerId, planSha256: derived.planSha256, request: derived.request });
+      else if (hostedMarkerPresent(env) && (await accounting.status()).state !== "active")
         throw Error("QDEV_ACCOUNTING_INACTIVE");
       const journal = new PostgresJournal(journalDb, qdevJourneyId(b.ownerId, b.project, b.policy, plan));
       const ports = deps.ports ? await deps.ports({ bundle: b, relay, credential: secret }) : null;

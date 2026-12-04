@@ -10,3 +10,9 @@ it("explains the halt codes seen in hosted owner runs", () => {
   expect(haltReason("QDEV_SOMETHING_NEW")).toMatch(/preflight/);
   expect(haltReason(undefined)).toMatch(/not recorded/);
 });
+
+it("explains automatic accounting provisioning and provider credit refusals", () => {
+  expect(haltReason("QDEV_ROOT_UNCONFIGURED:QDEV_ACCOUNTING_PROVISION_TIMEOUT")).toMatch(/did not set up this request's accounting/);
+  expect(haltReason("QDEV_ACCOUNTING_INACTIVE")).toMatch(/sets it up automatically/);
+  expect(haltReason("PROVIDER_REFUSED_INSUFFICIENT_QUOTA")).toMatch(/no credits\. Nothing was charged/);
+});
