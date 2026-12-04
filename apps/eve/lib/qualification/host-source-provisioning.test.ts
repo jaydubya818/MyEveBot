@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
+import type { OwnerRequestRootConfig } from "./root.ts";
 import { cohortAccountingUrls, createRuntimeHostSource, derivedRequestBundle, ownerLocalBundleSchema } from "./host-source.ts";
 
 const OWNER = "3f0c8f7e-6a0e-4c1e-9a55-0d4b3a2f1e10";
@@ -43,7 +44,7 @@ const confirm = async (env: NodeJS.ProcessEnv, d: { planSha256: string }, s: Ret
   const source = createRuntimeHostSource({ env, database: s.database, ports, now: () => clock,
     provisioning: { waitMs, pollMs: 1_000, sleep: async ms => { clock += ms; } } });
   const material = await source.material(OWNER);
-  return { result: await material!.ownerRequest!.derive(REQUEST, d.planSha256), ports };
+  return { result: await (material as unknown as OwnerRequestRootConfig).ownerRequest.derive(REQUEST, d.planSha256), ports };
 };
 
 it("a cohort template names one ledger database per request and the operator inbox; a plain URL is the single ledger", () => {
