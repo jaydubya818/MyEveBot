@@ -309,3 +309,42 @@ it("a refused per-request build surfaces its owner-safe code through the root (n
   expect(ports).toHaveBeenCalledTimes(2);
   error.mockRestore();
 });
+
+it("owner-opened cohorts: a hosted confirmation opens exactly its own cohort before the status gate, only when the installation enables it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createRuntimeHostSource, derivedRequestBundle, ownerLocalBundleSchema } = await import("./host-source.ts");
+  const { assembleQualificationHost } = await import("./host-bootstrap.ts");
+  const t = JSON.parse(readFileSync(new URL("../../scripts/private-beta/owner-local.host-bundle.template.json", import.meta.url), "utf8"));
+  const filled = { ...t, ownerId: OWNER, notAfter: "2099-01-01T00:00:00.000Z", template: { ...t.template, installation: { ...installation } },
+    relay: { origin: "https://relay.example.test", grant: { ...t.relay.grant, connectionId: "c", repository: installation.repository, baseCommit: installation.inputCommit, outputBranch: installation.outputBranch } } };
+  delete filled.assembly;
+  const c = filled.credentials as Record<string, string>;
+  const env = { MYEVE_QDEV_ENABLED: "true", MYEVE_HOSTED_PROFILE: "{}", MYEVE_QDEV_HOST_BUNDLE: JSON.stringify(filled), [c.accounting]: "a".repeat(64), [c.relay]: "relay-credential-synthetic",
+    [c.accountingDatabaseUrl]: "postgres://127.0.0.1/accounting", [c.journalDatabaseUrl]: "postgres://127.0.0.1/journal" };
+  const d = derivedRequestBundle(ownerLocalBundleSchema.parse(filled), REQUEST), cohortId = d.bundle.policy.cohortId;
+  const status = { version: 1, checkedAt: "2026-12-04T00:00:00Z", slot: "Q1", state: "active", ownWorks: 0, ownReservedMicrousd: 0, paidWorksAllowed: 4, expiresAt: "2099-01-01T00:00:00Z",
+    limits: { journeyMicrousd: 5_200_000, perWorkMicrousd: 1_300_000, maxWorks: 4, concurrency: 1 } };
+  for (const [flag, openReply, expected] of [
+    ["true", { cohortId, opened: true }, ["qdev_owner_open", "qdev_cohort_call"]],
+    [undefined, null, ["qdev_cohort_call"]],
+    ["true", "QDEV_OWNER_BUSY", ["qdev_owner_open"]],
+  ] as const) {
+    const seen: Array<{ fn: string; payload: Record<string, unknown> }> = [];
+    const database = () => ({ query: async (sql: string, params: unknown[]) => {
+      const fn = /SELECT (qdev_\w+)\(/.exec(sql)![1]!, payload = JSON.parse(String(params[0]));
+      seen.push({ fn, payload });
+      if (fn === "qdev_owner_open" && typeof openReply === "string") throw Error(openReply);
+      return [{ receipt: fn === "qdev_owner_open" ? openReply : status }];
+    } }) as never;
+    const ports = vi.fn(async () => null);
+    const host = assembleQualificationHost(createRuntimeHostSource({ env: { ...env, ...(flag ? { MYEVE_QDEV_OWNER_COHORTS: flag } : {}) } as unknown as NodeJS.ProcessEnv, database, ports }));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const refused = await new QualificationRoot(host).run({ ownerId: OWNER, kind: "human" }, { request: REQUEST, planSha256: d.planSha256 }).catch(e => e);
+    error.mockRestore();
+    expect(seen.map(s => s.fn), String(flag)).toEqual(expected);
+    if (flag) expect(seen[0]!.payload).toMatchObject({ cohortId, journeyCeilingMicrousd: deriveOwnerJourney({ ownerId: OWNER, template: filled.template, request: REQUEST }).plan.stages.reduce((n, s) => n + s.workCeilingMicrousd, 0), maxWorks: 4,
+      projectSha256: journeyBinding(d.bundle.project).projectSha256, sourceSha256: journeyBinding(d.bundle.project).sourceSha256 });
+    if (typeof openReply === "string") expect(String(refused.message)).toContain("QDEV_OWNER_BUSY");
+    else expect(ports).toHaveBeenCalledTimes(1);
+  }
+});

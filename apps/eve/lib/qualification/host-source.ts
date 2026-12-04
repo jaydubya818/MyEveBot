@@ -211,8 +211,12 @@ export function createRuntimeHostSource(deps: RuntimeHostDeps): QdevHostSource {
       const accounting = new QualificationAccounting(accountingDb, accountingCredential!, b.policy, journeyBinding(b.project));
       // The hosted launcher writes Work and submits the confirmation while constructing its ports.
       // Reject an unavailable accounting cohort before any of those effects.
-      if (hostedMarkerPresent(env) && (await accounting.status()).state !== "active")
-        throw Error("QDEV_ACCOUNTING_INACTIVE");
+      if (hostedMarkerPresent(env)) {
+        // Owner-opened cohorts (owner-cohorts.sql): the owner's confirmation opens this plan's cohort; no operator charter per request.
+        if (env.MYEVE_QDEV_OWNER_COHORTS === "true")
+          await accounting.open({ journeyCeilingMicrousd: plan.stages.reduce((total, stage) => total + stage.workCeilingMicrousd, 0), maxWorks: plan.stages.length });
+        if ((await accounting.status()).state !== "active") throw Error("QDEV_ACCOUNTING_INACTIVE");
+      }
       const journal = new PostgresJournal(journalDb, qdevJourneyId(b.ownerId, b.project, b.policy, plan));
       const ports = deps.ports ? await deps.ports({ bundle: b, relay, credential: secret }) : null;
       if (!ports) return null;

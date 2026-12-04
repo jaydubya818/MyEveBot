@@ -9,7 +9,9 @@ const REASONS: Array<[RegExp, string]> = [
   [/EXPOSURE_UNKNOWN|POST_DISPATCH_AMBIGUOUS|PROVIDER_OUTCOME_UNKNOWN/, "MyFactory started, but the model provider did not confirm the call. The most common cause is the OpenAI account running out of credits or rejecting the request. Check OpenAI billing, then send the request again. Nothing is resent automatically."],
   [/MISSIONCONTROL|QDEV_STAGE_AUTHORITY|ENROLLMENT|CONNECTION/, "MissionControl did not approve the stage: the owner connection or enrollment is missing, expired, or out of date. Run the owner renewal on the Mac, then send the request again."],
   [/VERIFIER/, "The verifier on the Mac was unavailable or refused the candidate. Check that the verifier service is running (hosted-check.sh), then send the request again."],
-  [/FENCED|CONSUMED|REPLAY/, "This exact plan was already used. Send the request again to get a fresh plan."],
+  [/OWNER_BUSY/, "Another of your requests is still running a paid step. Wait for it to finish, then confirm this one again."],
+  [/OWNER_INACTIVE/, "Your owner registration in the accounting ledger expired or was revoked. Run the owner renewal on the Mac (hosted-refresh.sh --renew), then confirm again."],
+  [/FENCED|CONSUMED|REPLAY/, "This exact plan was already used. The same wording produces the same plan, so change the request wording slightly and send it again."],
   [/DEADLINE|TIMEOUT/, "The stage ran out of time before it finished."],
   [/RUNTIME_ROLE_UNQUALIFIED|ACCOUNTING|COHORT|CHARTER/, "The accounting ledger for this request is not set up (no funded charter for this exact request). Fund the request on the Mac, then confirm again."],
 ];

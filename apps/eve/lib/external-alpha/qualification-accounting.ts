@@ -91,9 +91,10 @@ export class QualificationAccounting {
     if (!/^[a-f0-9]{64}$/.test(credential)) throw Error("QDEV_CONFIGURATION_REQUIRED");
   }
   get policySha256() { return digest(this.policy); }
-  private async call<T = Work>(payload: Record<string, unknown>): Promise<T> {
+  private call<T = Work>(payload: Record<string, unknown>): Promise<T> { return this.invoke<T>("qdev_cohort_call", payload); }
+  private async invoke<T>(fn: "qdev_cohort_call" | "qdev_owner_open", payload: Record<string, unknown>): Promise<T> {
     try {
-      const [row] = await this.database.query("SELECT qdev_cohort_call($1::jsonb) AS receipt", [JSON.stringify({
+      const [row] = await this.database.query(`SELECT ${fn}($1::jsonb) AS receipt`, [JSON.stringify({
         ...payload, cohortId: this.policy.cohortId, ownerId: this.policy.ownerId, slot: this.policy.slot,
         policySha256: this.policySha256, credential: this.credential,
         projectSha256: this.binding.projectSha256, sourceSha256: this.binding.sourceSha256,
@@ -107,6 +108,13 @@ export class QualificationAccounting {
     }
   }
   async status() { return qualificationStatusSchema.parse(await this.call<unknown>({ mode: "status" })); }
+  /** Owner-opened cohort (owner-cohorts.sql): opens exactly this derived cohort inside the owner's operator-registered limits. Idempotent per cohort.
+   * Opening reserves and charges nothing; reservation and dispatch still go through qdev_cohort_call. */
+  async open(input: { journeyCeilingMicrousd: number; maxWorks: number }) {
+    const receipt = await this.invoke<{ cohortId?: string; opened?: boolean }>("qdev_owner_open", input);
+    if (receipt.cohortId !== this.policy.cohortId || typeof receipt.opened !== "boolean") throw Error("QDEV_RECEIPT_MISMATCH");
+    return receipt as { cohortId: string; opened: boolean };
+  }
   /** Full ceiling is charged at reservation and is never refunded. The same
    * bindingId re-reads the same row; it can never allocate a second Work. */
   async reserveWork(input: { bindingId: string; requestSha256: string; ceilingMicrousd: number }) {
