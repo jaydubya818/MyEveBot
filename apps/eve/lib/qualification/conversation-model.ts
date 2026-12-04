@@ -1,3 +1,4 @@
+import { haltReason } from "./halt-reasons.ts";
 import { createHash } from "node:crypto";
 import type { gateway } from "ai";
 import { z } from "zod";
@@ -67,7 +68,7 @@ function present(value: unknown, deliveryUrl: string | undefined, assurance: Ver
   if (p.stages.some((s, i) => s.stage !== i + 1)) return unverified;
   if (p.status === "HALTED") {
     if (!p.haltedAt || !p.code || p.stages.length > p.haltedAt || p.verdictSha256 || p.deliverySha256) return unverified;
-    return [`${subject} stopped at stage ${p.haltedAt} (${p.code}). Completed stage records: ${p.stages.length}. Its history and accounting remain retained; no automatic retry was started.`, ...(usage ? [usage] : [])].join("\n\n");
+    return [`${subject} stopped at stage ${p.haltedAt} (${p.code}). Completed stage records: ${p.stages.length}. Its history and accounting remain retained; no automatic retry was started.`, `Why: ${haltReason(p.code)}`, ...(usage ? [usage] : [])].join("\n\n");
   }
   if (p.stages.length !== 4 || !p.verdictSha256 || !p.deliverySha256 || p.haltedAt !== undefined || p.code !== undefined) return unverified;
   return [`${subject} completed all four stages.`,

@@ -1,5 +1,6 @@
 import type { JournalEvent } from "./journal.ts";
 import { HALT_CODE } from "./refusal-code.ts";
+import { haltReason } from "./halt-reasons.ts";
 
 /**
  * Read-only projection of the durable journey journal for the owner. It reads retained facts only: no provider, ledger, Factory, verifier or
@@ -53,7 +54,7 @@ export function describeProgress(view: ProgressView, deliveryUrl?: string): stri
   const head = {
     NOT_STARTED: "The approved journey has not started.",
     IN_PROGRESS: "The approved journey is in progress.",
-    HALTED: `The approved journey stopped at stage ${view.haltedAt} (${view.code}). Its history and accounting remain retained; no automatic retry was started.`,
+    HALTED: `The approved journey stopped at stage ${view.haltedAt} (${view.code}). Why: ${haltReason(view.code)} Its history and accounting remain retained; no automatic retry was started.`,
     VERIFIED_NOT_DELIVERED: "The candidate passed independent verification, but delivery has not been confirmed yet.",
     DELIVERED: "The candidate passed independent verification and its delivery was confirmed.",
   }[view.state];

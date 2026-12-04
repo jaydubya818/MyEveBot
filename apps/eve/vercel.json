@@ -85,7 +85,8 @@
       "claude/sofie-owner-integrated-20261116": false,
       "claude/p0-chat-routing-20261117": false,
       "codex/sofie-eve-1-0": false,
-      "codex/production-integration-20261128": false
+      "codex/production-integration-20261128": false,
+      "claude/sofie-owner-ops-20261204": false
     }
   },
   "functions": {
