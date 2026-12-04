@@ -122,7 +122,7 @@ export default function LoginPage() {
 
         <a href="/forgot-password" className="mt-4 inline-block min-h-11 py-3 text-sm underline">Forgot your password?</a>
         <p className="mt-4 border-t border-kumo-hairline pt-5 text-xs leading-5 text-kumo-subtle">
-          Your session stays on this device for up to seven days. Manage your password in Settings.
+          This device stays signed in while you use it. After 30 days without a visit you sign in again. Manage your password in Settings.
         </p>
       </section>
     </main>

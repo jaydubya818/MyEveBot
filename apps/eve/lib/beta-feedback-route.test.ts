@@ -23,7 +23,7 @@ describe('feedback endpoint canonical owner authentication',()=>{
   }
   it('denies missing, expired and foreign owner sessions before opening the report store',async()=>{
     expect((await GET(new Request('https://myeve.example.test/api/beta/issues'))).status).toBe(401);
-    expect((await GET(request('GET','feedback-owner',undefined,Date.now()-8*24*60*60*1000))).status).toBe(401);
+    expect((await GET(request('GET','feedback-owner',undefined,Date.now()-31*24*60*60*1000))).status).toBe(401);
     expect((await GET(request('GET','feedback-partner'))).status).toBe(403);
     expect(spies.owners).toEqual([]);
   });

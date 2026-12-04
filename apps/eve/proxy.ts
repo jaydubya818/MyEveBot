@@ -6,7 +6,8 @@ import { externalAlphaIngress } from "./lib/external-alpha/features";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-import { webAuthConfigStatus, webAuthRequired, authenticateWebPrincipal } from "@/lib/web-auth";
+import { webAuthConfigStatus, webAuthRequired, authenticateWebPrincipal, renewedWebSessionToken, cookieValue,
+  WEB_SESSION_COOKIE, LEGACY_WEB_SESSION_COOKIE, WEB_SESSION_MAX_AGE_SECONDS } from "@/lib/web-auth";
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   // An external-alpha installation serves only its explicit allowlist. This runs
@@ -41,7 +42,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (["/forgot-password", "/reset-password"].includes(request.nextUrl.pathname)) return NextResponse.next();
   if (/^\/(?:api|eve\/v1|login|_next\/static|_next\/image|favicon\.ico)/.test(request.nextUrl.pathname) || request.nextUrl.pathname.includes(".")) return NextResponse.next();
   if (!webAuthRequired()) return NextResponse.next();
-  if ((await authenticateWebPrincipal(request)) !== null) return NextResponse.next();
+  if ((await authenticateWebPrincipal(request)) !== null) {
+    const response = NextResponse.next();
+    // Sliding renewal: an authenticated visit keeps the device signed in (see WEB_SESSION_MAX_AGE_SECONDS).
+    const renewed = renewedWebSessionToken(cookieValue(request, WEB_SESSION_COOKIE) ?? cookieValue(request, LEGACY_WEB_SESSION_COOKIE));
+    if (renewed) response.cookies.set({ name: WEB_SESSION_COOKIE, value: renewed, httpOnly: true, maxAge: WEB_SESSION_MAX_AGE_SECONDS,
+      path: "/", priority: "high", sameSite: "strict", secure: true });
+    return response;
+  }
 
   const login = new URL("/login", request.url);
   const returnTo = `${request.nextUrl.pathname}${request.nextUrl.search}`;

@@ -51,7 +51,7 @@ describe("durable owner-session revocation", () => {
     await expect(revokeWebSession(request(token))).rejects.toThrow("storage unavailable");
   });
   it("rejects expiry, another owner secret, and a stale browser binding before storage", async () => {
-    const expired = createWebSessionToken(process.env, Date.now() - 8 * 86400_000);
+    const expired = createWebSessionToken(process.env, Date.now() - 31 * 86400_000);
     expect(await authenticateWebPrincipal(request(expired))).toBeNull();
     const other = createWebSessionToken({ ...process.env, MYEVE_OWNER_ID: "alpha-owner-b", MYEVE_SESSION_SECRET: "another-synthetic-secret-not-shared-00000" });
     expect(await authenticateWebPrincipal(request(other))).toBeNull();

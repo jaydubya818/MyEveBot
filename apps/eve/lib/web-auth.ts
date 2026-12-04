@@ -6,7 +6,9 @@ import { deploymentOwnerId } from "./owner-identity.ts";
 
 export const WEB_SESSION_COOKIE = "myeve_session";
 export const LEGACY_WEB_SESSION_COOKIE = "sofie_session";
-export const WEB_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+/** A device stays signed in while it is used: each visit after a day re-issues the session (sliding renewal), so only 30 days without a visit signs it out. */
+export const WEB_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+export const WEB_SESSION_RENEW_AFTER_SECONDS = 24 * 60 * 60;
 
 const MIN_PASSWORD_LENGTH = 12;
 const MIN_SECRET_LENGTH = 32;
@@ -149,6 +151,18 @@ export function verifyWebSessionToken(
   } catch {
     return null;
   }
+}
+
+/**
+ * Sliding renewal. A session token that already verifies and is older than a day is re-issued for the same owner and credential version
+ * (a changed password still invalidates it). Callers must have authenticated the request first (revocation and credential checks).
+ */
+export function renewedWebSessionToken(token: string | null, env: NodeJS.ProcessEnv = process.env, now = Date.now()): string | null {
+  const principal = verifyWebSessionToken(token, env, now);
+  if (!token || !principal) return null;
+  const payload = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8")) as WebSessionPayload;
+  if (Math.floor(now / 1000) - payload.iat < WEB_SESSION_RENEW_AFTER_SECONDS) return null;
+  return createWebSessionToken(env, now, principal.id, payload.credentialVersion);
 }
 
 export function cookieValue(request: Request, name: string): string | null {

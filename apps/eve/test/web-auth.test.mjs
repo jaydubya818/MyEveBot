@@ -49,7 +49,7 @@ test("signed owner sessions verify and reject tampering and expiry", () => {
   const token = createWebSessionToken(productionEnv, now);
   assert.deepEqual(verifyWebSessionToken(token, productionEnv, now), { id: "owner-jay" });
   assert.equal(verifyWebSessionToken(`${token}x`, productionEnv, now), null);
-  assert.equal(verifyWebSessionToken(token, productionEnv, now + 8 * 24 * 60 * 60 * 1000), null);
+  assert.equal(verifyWebSessionToken(token, productionEnv, now + 31 * 24 * 60 * 60 * 1000), null);
 });
 
 test("password comparison and configuration validation fail closed", () => {
@@ -133,4 +133,18 @@ test("the Eve session auth chain rejects anonymous production origins", async ()
   } finally {
     restoreAuthEnv(previous);
   }
+});
+
+test("sliding renewal re-issues a verified session after a day, for the same owner and credential version", async () => {
+  const { renewedWebSessionToken } = await import("../lib/web-auth.ts");
+  const day = 24 * 60 * 60 * 1000, now = Date.UTC(2026, 11, 4);
+  const token = createWebSessionToken(productionEnv, now, "owner-jay", 3);
+  assert.equal(renewedWebSessionToken(token, productionEnv, now + day / 2), null);                  // fresh: no churn
+  const renewed = renewedWebSessionToken(token, productionEnv, now + 20 * day);
+  assert.ok(renewed && renewed !== token);
+  const payload = t => JSON.parse(Buffer.from(t.split(".")[0], "base64url").toString("utf8"));
+  assert.equal(payload(renewed).sub, "owner-jay"); assert.equal(payload(renewed).credentialVersion, 3);
+  assert.deepEqual(verifyWebSessionToken(renewed, productionEnv, now + 45 * day), { id: "owner-jay" }); // used on day 20: still valid on day 45
+  assert.equal(renewedWebSessionToken(token, productionEnv, now + 31 * day), null);                   // an expired session is never revived
+  assert.equal(renewedWebSessionToken(`${token}x`, productionEnv, now + 2 * day), null);              // nor a tampered one
 });

@@ -57,7 +57,7 @@ describe("dashboard signed web-session authentication port", () => {
     const foreign = token({ ...env, MYEVE_OWNER_ID: "foreign-owner", MYEVE_SESSION_SECRET: "different-synthetic-session-secret-for-tests" });
     expect(await authenticateDashboardWebPrincipal(request(foreign), signal(), env)).toBeNull();
     expect(await authenticateDashboardWebPrincipal(request(token(), { "x-myeve-browser-owner": "foreign-owner" }), signal(), env)).toBeNull();
-    const expired = createWebSessionToken(env, Date.now() - 8 * 86400_000, env.MYEVE_OWNER_ID, 3);
+    const expired = createWebSessionToken(env, Date.now() - 31 * 86400_000, env.MYEVE_OWNER_ID, 3);
     expect(await authenticateDashboardWebPrincipal(request(expired), signal(), env)).toBeNull();
     expect(stores.sessionRevoked).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe("dashboard signed web-session authentication port", () => {
 
   it("rechecks signed-session expiry after awaiting the configured durable stores", async () => {
     const req = request(token());
-    stores.sessionRevoked.mockImplementation(async () => { vi.setSystemTime(Date.now() + 8 * 86400_000); return false; });
+    stores.sessionRevoked.mockImplementation(async () => { vi.setSystemTime(Date.now() + 31 * 86400_000); return false; });
     expect(await authenticateDashboardWebPrincipal(req, signal(), env)).toBeNull();
   });
 
