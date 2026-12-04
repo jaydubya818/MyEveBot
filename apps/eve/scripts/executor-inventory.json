@@ -4894,7 +4894,7 @@
     "lib/qualification/halt-reasons.ts": {
       "classification": "INTERNAL",
       "reason": "Pure mapping from a retained halt code to an owner-readable reason and next step. No I/O, provider, ledger, Relay, MissionControl or Factory call and no authority.",
-      "sha256": "900251b5b51d3afa57cc38e639db37d514e8e769272430597a1cc5b5dbe491df"
+      "sha256": "375660811627784110251657290263a08daed8dccab2f5a1a9ca0a47b4c1b7fc"
     },
     "lib/qualification/improvement.ts": {
       "classification": "INTERNAL",
