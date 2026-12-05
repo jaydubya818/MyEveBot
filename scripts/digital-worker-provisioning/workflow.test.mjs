@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, stat, rm } from 'node:fs/promises';
+import { mkdtemp, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { provision, verify, rollback, hash, steps, validateManifest, requireHostedWork } from './workflow.mjs';
 import { fileStore } from './store.mjs';
 import { databaseIdentity } from './postgres.mjs';
 import { serviceAdapter } from './configuration.mjs';
+import { peerDatabaseTargets } from './operator.mjs';
 
 export function manifest(id = 'jay', role = 'OWNER') {
   return { version: 1, installationId: id, role, ownerId: 'owner-' + id, projectId: 'prj_' + id, origin: `https://${id}.example.com`,
@@ -74,6 +75,31 @@ test('configuration complete without hosted evidence never becomes ready', async
   await assert.rejects(verify(f.args), /TWO_HOSTED_WORKS_REQUIRED/);
   assert.notEqual(f.read().status, 'READY');
   assert.equal(Object.keys(f.read().completed).length, steps.length);
+});
+
+test('isolation tests existing peer databases when the owner and held tester have no witness', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'myeve-peer-db-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const records = {};
+  for (const name of ['owner-app', 'tester-two-app', 'owner-accounting']) {
+    const url = 'postgresql://127.0.0.1/' + name;
+    const path = join(directory, name);
+    await writeFile(path, url, { mode: 0o600 });
+    records[name] = { path, identity: databaseIdentity(url) };
+  }
+  const current = manifest('tester-1', 'TESTER');
+  const owner = { installationId: 'jay', resources: { appDatabase: records['owner-app'].identity, accountingDatabase: records['owner-accounting'].identity } };
+  const held = { installationId: 'tester-2', resources: { appDatabase: records['tester-two-app'].identity } };
+  const registry = [current, owner, held];
+  const apps = [records['owner-app'].path, records['tester-two-app'].path];
+  const accounting = [records['owner-accounting'].path];
+
+  assert.deepEqual(await peerDatabaseTargets(current, registry, 'witnessDatabase', apps), apps);
+  assert.deepEqual(await peerDatabaseTargets(current, registry, 'accountingDatabase', apps, accounting), [...apps, ...accounting]);
+  await assert.rejects(peerDatabaseTargets(current, registry, 'accountingDatabase', apps), /ALL_OTHER_INSTALLATION_BOUNDARIES_REQUIRED_ACCOUNTINGDATABASE/);
+  await assert.rejects(peerDatabaseTargets(current, registry, 'witnessDatabase', apps.slice(0, 1)), /ALL_OTHER_INSTALLATION_BOUNDARIES_REQUIRED_WITNESSDATABASE/);
+  await assert.rejects(peerDatabaseTargets(current, [current, owner], 'witnessDatabase', apps), /PEER_APP_DATABASE_BOUNDARIES_REQUIRED/);
+  await assert.rejects(peerDatabaseTargets(current, registry, 'witnessDatabase', apps, accounting), /ALL_OTHER_INSTALLATION_BOUNDARIES_REQUIRED_WITNESSDATABASE/);
 });
 
 test('a first-install plan defers dependent inspection until missing identity artifacts exist', async () => {
