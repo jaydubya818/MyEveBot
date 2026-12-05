@@ -31,6 +31,14 @@ export function macClient() {
   };
 }
 
+/** A MyFactory local-v4 host config has no address field: local-v4-host.ts always listens on 127.0.0.1 (source pinned by factorySourceSha).
+ * Opt in with hostAddressPath === null for that schema only; any other host must name its loopback address. inspect() still requires the live listener on 127.0.0.1. */
+export function factoryLoopbackConfigured(cfg, host, port) {
+  const at = path => path.split('.').reduce((value, key) => value?.[key], host);
+  const loopback = cfg.hostAddressPath === null ? host?.schema === 'myfactory-local-v4-host/v1' : typeof cfg.hostAddressPath === 'string' && at(cfg.hostAddressPath) === '127.0.0.1';
+  return loopback && typeof cfg.hostPortPath === 'string' && at(cfg.hostPortPath) === port;
+}
+
 export function factoryHook(config, client = macClient()) {
   const m = config.manifest, cfg = config.mac;
   const definitions = () => [
@@ -46,8 +54,7 @@ export function factoryHook(config, client = macClient()) {
     await verifySource(cfg.relayRepository, cfg.relaySourceSha);
     requireThat(cfg.factoryLedgerFile === join(m.resources.factoryData, 'factory.sqlite'), 'FACTORY_DATA_BINDING_REQUIRED');
     const host = await readJson(cfg.hostFile);
-    const at = path => path.split('.').reduce((value, key) => value?.[key], host);
-    requireThat(typeof cfg.hostAddressPath === 'string' && typeof cfg.hostPortPath === 'string' && at(cfg.hostAddressPath) === '127.0.0.1' && at(cfg.hostPortPath) === m.ports.factory, 'FACTORY_LOOPBACK_CONFIGURATION_REQUIRED');
+    requireThat(factoryLoopbackConfigured(cfg, host, m.ports.factory), 'FACTORY_LOOPBACK_CONFIGURATION_REQUIRED');
     requireThat(host.hostedLimits?.maxWorkMicrousd <= m.limits.perWorkMicrousd && host.hostedLimits?.monthlyBudgetMicrousd <= m.limits.monthlyMicrousd, 'FACTORY_APPROVED_LIMITS_REQUIRED');
     for (const image of [host.verificationImage, host.worker?.meteredContainer?.imageId])
       requireThat(/^sha256:[a-f0-9]{64}$/.test(image ?? '') && await client.image(image) === image, 'EXISTING_PINNED_IMAGE_REQUIRED');
