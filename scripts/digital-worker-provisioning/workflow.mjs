@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export const steps = Object.freeze(['identity', 'snapshot', 'database', 'accounting', 'relay', 'missioncontrol', 'factory', 'myapps', 'environment', 'readiness']);
+export const steps = Object.freeze(['identity', 'snapshot', 'database', 'accounting', 'relay', 'factory', 'missioncontrol', 'myapps', 'environment', 'readiness']);
 export const hash = value => createHash('sha256').update(typeof value === 'string' || value instanceof Uint8Array ? value : canonical(value)).digest('hex');
 export function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';

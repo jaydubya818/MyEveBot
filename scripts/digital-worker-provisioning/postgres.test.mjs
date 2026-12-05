@@ -9,6 +9,8 @@ import { hash } from './workflow.mjs';
 import { databaseIdentity, accountingAdapter, snapshotAdapter, fingerprint, ledgerProbe } from './postgres.mjs';
 import { qdevAccountingOwnerId } from '../../apps/eve/lib/qualification/qdev-owner.ts';
 import { databaseIsolation } from './operator.mjs';
+import { capabilityHook } from './hooks/capability.mjs';
+import { capabilityRegistry } from '../../packages/capability-control/src/index.ts';
 
 const url = process.env.MYEVE_PROVISION_TEST_DATABASE;
 assert(url, 'Set MYEVE_PROVISION_TEST_DATABASE to a dedicated disposable localhost /postgres database');
@@ -77,6 +79,14 @@ try {
     assert.deepEqual((await b.query('SELECT content FROM chat_threads ORDER BY id')).rows.map(r => r.content), ['B private conversation', 'B remembered preference']);
     assert.equal(await databaseIsolation({ runtimeUrlFile: await file('app-runtime', dburl(names[0], roles[0])), identity: databaseIdentity(dburl(names[0])), runtimeRole: roles[0],
       otherDatabaseUrlFiles: [await file('other-app', dburl(names[1]))] }), true);
+    assert.equal(await databaseIsolation({ kind: 'accounting', runtimeUrlFile: await file('accounting-runtime', dburl(names[3], roles[0])), identity: databaseIdentity(dburl(names[3])), runtimeRole: roles[0],
+      otherDatabaseUrlFiles: [await file('other-accounting', dburl(names[4]))] }), true);
+    await a.query(`CREATE TABLE qjourney_event(id integer PRIMARY KEY, payload jsonb); GRANT SELECT,INSERT ON qjourney_event TO ${roles[0]}`);
+    const journalBoundary = { kind: 'journal', runtimeUrlFile: await file('journal-runtime', dburl(names[0], roles[0])), identity: databaseIdentity(dburl(names[0])), runtimeRole: roles[0],
+      otherDatabaseUrlFiles: [await file('other-journal', dburl(names[1]))] };
+    assert.equal(await databaseIsolation(journalBoundary), true);
+    await a.query(`GRANT UPDATE ON qjourney_event TO ${roles[0]}`); await assert.rejects(databaseIsolation(journalBoundary), /PROTECTED_DATABASE_TABLE_ACCESS/);
+    await a.query(`REVOKE UPDATE ON qjourney_event FROM ${roles[0]}`);
   });
   await test('full snapshot restores exact conversations and UNKNOWN exposure into an isolated database', async () => {
     const before = await fingerprint(a);
@@ -89,6 +99,24 @@ try {
     const receipt = JSON.parse(await readFile(join(root, 'snapshots', 'snapshot.json'), 'utf8'));
     await writeFile(receipt.archives[0].path, 'corrupted');
     await assert.rejects(snapshot.inspect(context), /SNAPSHOT_ARCHIVE_CHANGED/);
+  });
+  await test('versioned capability setup uses the existing SQL contracts and retries without duplicating policy or changing another owner', async () => {
+    for (const name of ['migration', 'enforcement', 'decisions', 'ordering', 'lifecycle'])
+      await b.query(await readFile(new URL('../../docs/capability-control/' + name + '.sql', import.meta.url), 'utf8'));
+    const manifest = { installationId: 'tester-1', ownerId: 'owner-b', projectId: 'prj_b', sourceSha: 'a'.repeat(40),
+      resources: { appDatabase: databaseIdentity(dburl(names[1])), relayAgent: 'agt_fixtureagent' }, ports: { relay: 8798 } };
+    const until = '2099-01-01T00:00:00Z', capabilityId = capabilityRegistry.capabilities[0].id;
+    const config = { manifest, database: { urlFile: await file('cap-url', dburl(names[1])) }, environment: { files: { capabilitySigner: await file('cap-key', JSON.stringify({ signer: { keyId: 'synthetic', jwk: {} } })) } },
+      capability: { organizationId: 'fixture-org', approvedCapabilities: [capabilityId], factoryBackendId: 'factory-fixture', policyId: 'fixture-policy', policyCapabilityId: capabilityId,
+        authorizedUntil: until, evidence: { registryVersion: capabilityRegistry.version, sourceSha: manifest.sourceSha, evidenceRef: 'synthetic-only', facts: { [capabilityId]: { supported: true } }, observedAt: '2026-01-01T00:00:00Z', expiresAt: until },
+        binding: { id: 'fixture-binding', revision: 1, authorizationRef: 'existing-fixture-auth', administrationRecordId: 'admin', membershipRecordId: 'member', installationRecordId: 'installation', auditRecordId: 'audit' },
+        destinations: ['factory-fixture', 'missioncontrol-hosted-tester-1'].map(backend_id => ({ backend_id, incarnation: 'fixture', enrollment_version: 1, key_id: 'synthetic', public_jwk: { fixture: true } })) } };
+    const hook = capabilityHook(config, { propagate: async () => { await b.query("UPDATE capability_control.policy_changes SET status='ACKNOWLEDGED' WHERE installation_id='tester-1' AND status='PENDING_PROPAGATION'"); } });
+    assert.equal((await hook.inspect()).status, 'MISSING'); await hook.ensure(); assert.equal((await hook.inspect()).status, 'MATCH');
+    const before = await fingerprint(b); await hook.ensure(); assert.deepEqual(await fingerprint(b), before);
+    assert.equal((await b.query('SELECT count(*)::int n FROM capability_control.policy_changes')).rows[0].n, 1);
+    assert.equal((await b.query('SELECT content FROM chat_threads WHERE id=1')).rows[0].content, 'B private conversation');
+    config.capability.approvedCapabilities.push('unapproved-capability'); await assert.rejects(hook.inspect(), /APPROVED_CAPABILITIES_REQUIRED/);
   });
 } finally {
   for (const c of clients) await c.end();
