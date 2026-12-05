@@ -1,4 +1,4 @@
-import { requireThat } from '../workflow.mjs';
+import { hash, requireThat } from '../workflow.mjs';
 import { secretFile } from '../postgres.mjs';
 import { readJson, verifySource } from './common.mjs';
 
@@ -12,6 +12,12 @@ process.env.MYEVE_QDEV_VERIFIER_ENABLED = 'true';
 process.env.MYEVE_QDEV_VERIFIER_PROFILE = JSON.stringify(profile);
 process.env[profile.signer.pemEnv] = await secretFile(cfg.signerFile);
 process.env[profile.databaseUrlEnv] = await secretFile(cfg.databaseUrlFile);
+if (profile.version === 2) {
+  const pins = await readJson(profile.requestBinding.pinsFile), hosted = await readJson(config.environment.files.profile), runtime = await readJson(config.environment.files.runtime);
+  requireThat(hash(pins.enrollment) === hash(enrollment) && hash(pins.bundle) === hash(bundle) && hash(pins.hosted) === hash(hosted) &&
+    hash(pins.engineering) === hash(runtime.engineering) && hash(pins.resultKeys) === hash(runtime.connection.keys), 'VERIFIER_REQUEST_PINS_INSTALLATION_MISMATCH');
+  process.env[profile.requestBinding.databaseUrlEnv] = await secretFile(config.environment.files.appRuntimeUrl);
+}
 const { startVerifierHost } = await import('../../../apps/eve/lib/qualification/verifier-host.ts');
 const { pgExecutionDatabase } = await import('../../../apps/eve/lib/qualification/host-source.ts');
 const host = await startVerifierHost({ database: pgExecutionDatabase });
