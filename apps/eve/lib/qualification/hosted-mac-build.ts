@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { StaticArtifactCandidate, type StaticSourcePins } from "../../../../packages/myapps/src/static-artifact.ts";
-import { verifyStaticBuildClaim, type StaticBuildBinding } from "../../../../packages/myapps/src/static-build-claim.ts";
+import { MAC_BUILD_WINDOW_MS, verifyStaticBuildClaim, type StaticBuildBinding } from "../../../../packages/myapps/src/static-build-claim.ts";
 import { prepareAuthenticatedLocalFactoryInputV4 } from "../engineering/factory-authenticated-result.ts";
 import type { MailboxDb } from "../engineering/factory-mailbox.ts";
 import { bareSha256, DeliveryObservationError, observeServedDelivery, type RetainedBuild } from "./delivery-observer.ts";
@@ -204,7 +204,8 @@ export class HostedMacMyAppsPort implements MyAppsPort {
     const row = requested.state === "VERIFIED" ? requested : await this.waitFor(async () => {
       const current = await readMacBuild(this.c.db, this.c.profile, candidate);
       return current?.state === "VERIFIED" ? current : null;
-    }, Math.min(Date.now() + 120_000, Date.parse(binding.deadline)));
+    // Packaging starts after the signed Factory Result. Its exact issuance-bound window is checked by the Mac and v2 verifier.
+    }, Math.min(Date.now() + MAC_BUILD_WINDOW_MS, Date.parse(binding.deadline) + MAC_BUILD_WINDOW_MS));
     if (!row) throw new StaticBuildRefused("QDEV_HOSTED_BUILD_PENDING");
     if (canonical(row.request) !== canonical(requested.request)) throw new StaticBuildRefused("QDEV_HOSTED_BUILD_CHANGED");
     const retained = await retainSubmitted(this.c.profile, this.c.blob, row, this.c.now?.());

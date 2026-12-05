@@ -8,7 +8,7 @@ import { ownerFactoryWorkMaterial } from '../missioncontrol/owner-factory-bindin
 import { admissionEnvelopeSchema, executionPermitEnvelopeSchema, ownerEnrollmentSchema, verifyExecutionPermit, verifyAdmissionReceipt,
   type OwnerEnrollment } from '../missioncontrol/execution-permit.ts';
 import { StaticArtifactCandidate } from '../../../../packages/myapps/src/static-artifact.ts';
-import { verifyStaticBuildClaim } from '../../../../packages/myapps/src/static-build-claim.ts';
+import { MAC_BUILD_WINDOW_MS, verifyStaticBuildClaim } from '../../../../packages/myapps/src/static-build-claim.ts';
 import type { StagedArtifact } from './artifact-staging.ts';
 import type { OwnerLocalBundle } from './host-source.ts';
 import type { HostedProfile } from './hosted-profile.ts';
@@ -47,6 +47,7 @@ export async function authenticateRequestBinding(pins: RequestVerifierPins, evid
   phase: 'staging' | 'handoff', artifact?: StagedArtifact, now = Date.now()): Promise<AuthenticatedRequestBinding> {
   const e = ownerEnrollmentSchema.parse(pins.enrollment), current = ownerEnrollmentSchema.parse(evidence.currentEnrollment);
   requireBinding(e.ownerFactoryAdapter && e.ownerId === pins.bundle.ownerId && e.ownerId === pins.hosted.ownerId && e.installationId === pins.hosted.installationId &&
+    (pins.hosted.role !== 'TESTER' || /^tester-[12]$/.test(e.installationId)) &&
     e.ownerFactoryAdapter.repository === pins.bundle.template.installation.repository && pins.engineering.ownerId === e.ownerId &&
     digest(pins.engineering.profile) === e.ownerFactoryAdapter.profileHash, 'QDEV_REQUEST_INSTALLATION');
   // Renewal/rotation is an explicit re-pin. A revoked key/enrollment never inherits historical approval.
@@ -81,8 +82,11 @@ export async function authenticateRequestBinding(pins: RequestVerifierPins, evid
   // so retrying an upload after a deadline never invents a completion time or new execution authority.
   const encoded = build.request.authority.factoryResult.encoded;
   requireBinding(typeof encoded === 'string' && encoded.length <= 1 << 20, 'QDEV_REQUEST_FACTORY_EVIDENCE');
-  let observedAt = Date.parse(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')).issuedAt);
-  requireBinding(Number.isFinite(observedAt) && observedAt <= now, 'QDEV_REQUEST_FACTORY_EVIDENCE');
+  const factoryIssuedAt = Date.parse(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')).issuedAt);
+  requireBinding(Number.isFinite(factoryIssuedAt) && factoryIssuedAt <= now, 'QDEV_REQUEST_FACTORY_EVIDENCE');
+  requireBinding(factoryIssuedAt >= admissionTime && factoryIssuedAt <= admissionTime + permit.document.admission.maxDurationSeconds * 1000,
+    'QDEV_REQUEST_EXECUTION_DEADLINE');
+  let observedAt = factoryIssuedAt;
   if (phase === 'handoff') {
     requireBinding(build.state === 'VERIFIED' && build.submission && build.artifactSha256 === candidate.buildArtifactSha256 && artifact, 'QDEV_REQUEST_BUILD_NOT_VERIFIED');
     const retained = await StaticArtifactCandidate.retain(build.submission.inventory, { sourceCommit: candidate.commit, sourceTree: candidate.tree, lockSha256: build.submission.lockSha256 },
@@ -90,7 +94,7 @@ export async function authenticateRequestBinding(pins: RequestVerifierPins, evid
     requireBinding(retained.artifactDigest === 'sha256:' + candidate.buildArtifactSha256 && artifact.artifactSha256 === candidate.buildArtifactSha256, 'QDEV_REQUEST_ARTIFACT');
     const claim = verifyStaticBuildClaim(build.submission.claim, retained, b, pins.hosted.build.issuer, now);
     observedAt = Date.parse(claim.builtAt);
-    requireBinding(observedAt >= admissionTime && observedAt <= admissionTime + permit.document.admission.maxDurationSeconds * 1000, 'QDEV_REQUEST_BUILD_DEADLINE');
+    requireBinding(observedAt >= factoryIssuedAt && observedAt <= factoryIssuedAt + MAC_BUILD_WINDOW_MS, 'QDEV_REQUEST_BUILD_DEADLINE');
   }
   requireBinding(pins.resultKeys.every(k => pins.hosted.verifier.producerKeyIds.includes(k.keyId) && pins.hosted.verifier.producerPublicKeysPem.includes(k.publicKey)), 'QDEV_REQUEST_PRODUCER_KEYS');
   verifyMacBuildJob(build.request, { installationId: e.installationId, ownerId: e.ownerId, resultKeys: pins.resultKeys,

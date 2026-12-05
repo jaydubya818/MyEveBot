@@ -168,7 +168,8 @@ export async function startVerifierHost(deps: VerifierHostDeps): Promise<Verifie
       const rawPins = JSON.parse(bytes.toString('utf8'));
       pins = { enrollment: ownerEnrollmentSchema.parse(rawPins.enrollment), bundle: ownerLocalBundleSchema.parse(rawPins.bundle),
         engineering: runtimeSchema.parse(rawPins.engineering), hosted: hostedProfileSchema.parse(rawPins.hosted), resultKeys: rawPins.resultKeys };
-      if (!Array.isArray(pins.resultKeys) || !pins.resultKeys.length || pins.hosted.role !== 'OWNER' || Date.parse(profile.notAfter) > pins.enrollment.expiresAt ||
+      if (!Array.isArray(pins.resultKeys) || !pins.resultKeys.length ||
+        (pins.hosted.role === 'TESTER' && !/^tester-[12]$/.test(pins.hosted.installationId)) || Date.parse(profile.notAfter) > pins.enrollment.expiresAt ||
         Date.parse(profile.notAfter) > Date.parse(pins.bundle.notAfter)) throw Error('window');
       const publicBytes = (key: string) => createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('hex');
       const signingPublic = publicBytes(pem), signingKeys = pins.hosted.verifier.keys.filter(k => k.keyId === profile.signer.keyId);

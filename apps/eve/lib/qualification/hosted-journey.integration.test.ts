@@ -50,7 +50,7 @@ const FACTORY_ORIGIN = "http://127.0.0.1:8792", VERIFIER_ORIGIN = "http://127.0.
 const sourceDigest = h("1"), configurationDigest = h("2"), factoryVersion = sha(myappsCanonical({ sourceDigest, configurationDigest }));
 const project = { projectSha256: h("5"), sourceSha256: h("6"), protectedSpecificationSha256: h("7"), environment: "myeve-hosted-owner" };
 // The stage-3 Factory Result (signed with a throwaway Factory result key the Mac pins) and the expected build binding derived from it.
-const stage3 = stage3ResultFixture();
+const stage3 = stage3ResultFixture({issuedAt:new Date(Date.now()-2000).toISOString()});
 const candidate = stage3.candidate;
 const profileJson = {
   profile: HOSTED_PROFILE, role: "OWNER", ownerId: "jay", installationId: "prj_hosted_owner",
@@ -64,7 +64,8 @@ const profileJson = {
   limits: { perWorkMicrousd: 1_300_000, maxWorksPerPerson: 4, automaticIncrease: false },
 };
 const profile = hostedProfileSchema.parse(profileJson);
-const binding = { ...stage3.binding, workId: "33333333-3333-4333-8333-333333333333" };
+// Factory finished inside its window; packaging is deliberately performed AFTER that execution deadline.
+const binding = { ...stage3.binding, workId: "33333333-3333-4333-8333-333333333333", deadline:new Date(Date.parse(stage3.manifest.issuedAt)+1000).toISOString() };
 const files: Record<string, Buffer> = { "dist/index.html": Buffer.from('<!doctype html><html><body><script type="module" src="/assets/app.js"></script></body></html>'), "dist/assets/app.js": Buffer.from("document.body.textContent='small dashboard'") };
 const inventory = { schema: "myeve.dashboard.build-inventory/v1", scope: "BROWSER_BUILD_ONLY", sourceCommit: candidate.commit, sourceTree: candidate.tree, lockSha256: h("a"),
   node: "v24.0.0", files: Object.entries(files).map(([path, b]) => ({ path, bytes: b.length, sha256: sha(b) })), independentVerification: "NOT_ESTABLISHED", signedResult: false, releaseQualified: false };
@@ -145,7 +146,7 @@ describe.skipIf(!connection)("hosted private beta end to end over a local fake m
         const pins = { sourceCommit: request.candidate.commit, sourceTree: request.candidate.tree, lockSha256: h("a") };
         const load = async (path: string) => files[path];
         const artifact = await StaticArtifactCandidate.retain(inventory, pins, load);
-        const claim = await attestStaticBuild({ binding: request.binding, artifact, keyId: "build-1", builtAt: "2026-11-05T12:00:00.000Z", sign: m => sign(null, Buffer.from(m), issuerKey.privateKey) });
+        const claim = await attestStaticBuild({ binding: request.binding, artifact, keyId: "build-1", builtAt: new Date().toISOString(), sign: m => sign(null, Buffer.from(m), issuerKey.privateKey) });
         return { inventory, lockSha256: h("a"), claim, load };
       } });
     expect(await worker.once()).toEqual([{ candidate: `${candidate.commit}.${candidate.tree}`, step: "BUILT_AND_STAGED" }]);

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { MAC_BUILD_WINDOW_MS } from '../../../../packages/myapps/src/static-build-claim.ts';
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { canonical, digest, RESULT_PROTOCOL, validateLocalResultManifestV4, type LocalResultManifestV4, type ResultKey } from "../engineering/factory-producer-protocol.ts";
@@ -51,7 +52,7 @@ export function verifyMacBuildJob(input: unknown, trust: MacJobTrust, now = Date
     || a.installationId !== trust.installationId || b.ownerId !== trust.ownerId || a.ownerScope !== hostedOwnerScope(trust)) return refuse("MAC_JOB_FOREIGN");
   if (b.lockSha256 !== trust.lockSha256 || b.buildProfileDigest !== trust.buildProfileDigest) return refuse("MAC_JOB_PINS");
   const deadline = Date.parse(String(b.deadline));
-  if (!Number.isFinite(deadline) || deadline <= now) return refuse("MAC_JOB_EXPIRED");
+  if (!Number.isFinite(deadline) || deadline + MAC_BUILD_WINDOW_MS < now) return refuse("MAC_JOB_EXPIRED");
   // Factory authority: the signed stage-3 Result, verified with the Mac's pinned Factory result keys.
   const r = a.factoryResult;
   if (!exactKeys(r, ["protocol", "encoded", "signature", "manifestDigest"]) || r.protocol !== RESULT_PROTOCOL || typeof r.encoded !== "string"
@@ -73,6 +74,7 @@ export function verifyMacBuildJob(input: unknown, trust: MacJobTrust, now = Date
   const issued = Date.parse(manifest.issuedAt);
   if (!(issued >= Date.parse(key.activeFrom) && issued <= Date.parse(key.notAfter) && issued <= now) || key.revokedAt || (key.retiredAt && issued >= Date.parse(key.retiredAt))
     || now > Date.parse(key.notAfter)) return refuse("MAC_JOB_RESULT_KEY_WINDOW");
+  if (issued > deadline || now > issued + MAC_BUILD_WINDOW_MS) return refuse('MAC_JOB_EXPIRED');
   const e = manifest.execution;
   if (manifest.status !== "COMPLETED" || !manifest.candidate || manifest.candidate.commit !== c.commit || manifest.candidate.tree !== c.tree) return refuse("MAC_JOB_RESULT_CANDIDATE");
   if (manifest.producer !== b.factoryId || (["factoryId", "factoryVersion", "sourceDigest", "configurationDigest", "requestId", "runId", "inputCommit", "inputTree"] as const)

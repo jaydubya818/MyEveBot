@@ -153,6 +153,7 @@ test("the exported build retains through StaticBuildMyAppsPort and the REAL clai
   const { config, tree } = exportFixture();
   const candidateId = { commit: config.pins.commit, tree };
   const binding = bindingFor(candidateId);
+  binding.deadline = '2026-10-30T19:58:30.000Z'; // Packaging completes 90s after paid execution; never backdate the signed completion.
   const issuerKeys = generateKeyPairSync("ed25519"), otherKeys = generateKeyPairSync("ed25519");
   const make = (keys, issuerPublic = issuerKeys.publicKey) => staticBuildSourceFor({
     export: () => exportStaticBuild(config), binding: () => binding, issuer: issuerFor(binding, issuerPublic),
@@ -162,6 +163,7 @@ test("the exported build retains through StaticBuildMyAppsPort and the REAL clai
 
   const retained = await port(make(issuerKeys)).retainBuild(candidateId);
   assert.match(retained.buildArtifactSha256, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.parse((await make(issuerKeys)(candidateId)).claim).payload.builtAt, '2026-10-30T20:00:00.000Z');
   // Deterministic: the same source/build retains the same artifact identity.
   assert.deepEqual(await port(make(issuerKeys)).retainBuild(candidateId), retained);
   // A claim signed by any other key, or an issuer record for another key, is refused by the real verifier.

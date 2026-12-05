@@ -296,11 +296,13 @@ async function stageViaPort(host,c){
   await stageArtifact({origin:host.origin,authorization:'Bearer '+CRED,source:stagingFor(c),candidate:c,binding});
 }
 
-test('v2 real host reads its own app evidence: two requests, unchanged profile, signed criteria, durable replay after restart', async () => {
-  const first = await requestFixture(), second = await requestFixture('Build a calculator with a bill input and tip selection.', first);
-  const appName = name + '_request_app'; extraDatabases.push(appName); await admin.query('CREATE DATABASE ' + appName);
+for(const target of [{role:'OWNER',ownerId:'jay',installationId:'jay'}, {role:'TESTER',ownerId:'tester-one',installationId:'tester-1'}, {role:'TESTER',ownerId:'tester-two',installationId:'tester-2'}])
+test(`v2 real host ${target.installationId}: own evidence, two requests, unchanged profile and durable replay`, async () => {
+  const first = await requestFixture(undefined,undefined,target), second = await requestFixture('Build a calculator with a bill input and tip selection.', first);
+  const suffix=target.installationId.replaceAll('-','_'), appName = name + '_app_' + suffix, verifierName=name+'_verifier_'+suffix;
+  extraDatabases.push(appName,verifierName);await admin.query('CREATE DATABASE '+verifierName);await admin.query('CREATE DATABASE ' + appName);
   const app = new pg.Client({connectionString:urlFor(appName)}); await app.connect();
-  const verifier = new pg.Client({connectionString:urlFor(name)}); await verifier.connect(); await verifier.query(REQUEST_VERIFIER_SCHEMA); await verifier.end();
+  const verifier = new pg.Client({connectionString:urlFor(verifierName)}); await verifier.connect(); await verifier.query(VERIFIER_SCHEMA);await verifier.query(REQUEST_VERIFIER_SCHEMA); await verifier.end();
   try {
     // Read-contract fixture only: column names match canonical migrations 0094/0099/0110 and WorkStore's projection.
     await app.query(`CREATE TABLE missioncontrol_owner_enrollments(owner_id text,installation_id text,document jsonb);
@@ -322,19 +324,21 @@ test('v2 real host reads its own app evidence: two requests, unchanged profile, 
       await app.query('INSERT INTO missioncontrol_admission_receipts VALUES($1,$2,$3,$4)',[e.ownerId,p.document.permitId,f.evidence.receipt,new Date(f.evidence.receipt.document.issuedAt)]);
     }
     // The registry here uses a synthetic child evaluator; actual browser predicates are tested separately.
-    const pinsFile=join(dir,'request-pins.json'),registryFile=join(dir,'request-registry.json');
+    const pinsFile=join(dir,suffix+'-request-pins.json'),registryFile=join(dir,suffix+'-request-registry.json'), requestLog=join(dir,suffix+'-request-runs.log');
+    const requestRuns=()=>existsSync(requestLog)?readFileSync(requestLog,'utf8').split('\n').filter(Boolean):[];
     first.pins.hosted.verifier.keys=[verifierKey];
     writeFileSync(pinsFile,JSON.stringify(first.pins),{mode:0o600});
     writeFileSync(registryFile,JSON.stringify({version:1,generic:{id:'static-browser-v1',criteria:'GENERIC',specificationSha256:h('a')},registered:[{requestSha256:first.derived.requestSha256,evaluatorId:'fixture-golden',protectedSpecificationSha256:first.derived.project.protectedSpecificationSha256}]}));
     const command={command:evaluatorPath,sha256:evaluatorSha,args:[],envNames:['PATH','QDEV_TEST_RUNLOG','QDEV_TEST_DELAY_MS']};
-    const p={...await profile(),version:2,assurance:'PRIVATE_BETA_LOCAL',expected:undefined,notAfter:new Date(Math.min(first.pins.enrollment.expiresAt,Date.parse(first.pins.bundle.notAfter))-1000).toISOString(),
+    const p={...await profile(),version:2,assurance:'PRIVATE_BETA_LOCAL',expected:undefined,artifactRoot:join(dir,suffix+'-artifacts'),notAfter:new Date(Math.min(first.pins.enrollment.expiresAt,Date.parse(first.pins.bundle.notAfter))-1000).toISOString(),
       requestBinding:{pinsFile,pinsSha256:sha(readFileSync(pinsFile)),databaseUrlEnv:'QDEV_TEST_APP_DB',registryFile,registrySha256:sha(readFileSync(registryFile)),commands:{'static-browser-v1':command,'fixture-golden':command}}};
-    const launchRequest=()=>launch(p,{QDEV_TEST_APP_DB:urlFor(appName)},{now:()=>Math.max(first.now,second.now)});
-    await assert.rejects(launch({...p,requestBinding:{...p.requestBinding,pinsSha256:h('f')}},{QDEV_TEST_APP_DB:urlFor(appName)}),/QDEV_VERIFIER_REQUEST_PINS/);
-    await assert.rejects(launch({...p,requestBinding:{...p.requestBinding,registrySha256:h('f')}},{QDEV_TEST_APP_DB:urlFor(appName)}),/QDEV_EVALUATOR_REGISTRY_PIN/);
-    await assert.rejects(launch(p,{QDEV_TEST_APP_DB:urlFor(appName),QDEV_TEST_SIGNER_PEM:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}).toString()}),/QDEV_VERIFIER_REQUEST_PINS/);
-    await assert.rejects(launch(p,{QDEV_TEST_APP_DB:urlFor(name)}),/QDEV_VERIFIER_REQUEST_DATABASE/);
-    const schemaCheck=new pg.Client({connectionString:urlFor(name)});await schemaCheck.connect();
+    const environment={QDEV_TEST_APP_DB:urlFor(appName),QDEV_TEST_VERIFIER_DB:urlFor(verifierName),QDEV_TEST_RUNLOG:requestLog};
+    const launchRequest=()=>launch(p,environment,{now:()=>Math.max(first.now,second.now)});
+    await assert.rejects(launch({...p,requestBinding:{...p.requestBinding,pinsSha256:h('f')}},environment),/QDEV_VERIFIER_REQUEST_PINS/);
+    await assert.rejects(launch({...p,requestBinding:{...p.requestBinding,registrySha256:h('f')}},environment),/QDEV_EVALUATOR_REGISTRY_PIN/);
+    await assert.rejects(launch(p,{...environment,QDEV_TEST_SIGNER_PEM:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}).toString()}),/QDEV_VERIFIER_REQUEST_PINS/);
+    await assert.rejects(launch(p,{...environment,QDEV_TEST_APP_DB:urlFor(verifierName)}),/QDEV_VERIFIER_REQUEST_DATABASE/);
+    const schemaCheck=new pg.Client({connectionString:urlFor(verifierName)});await schemaCheck.connect();
     try {
       await schemaCheck.query('ALTER TABLE qdev_verifier_authorization DISABLE TRIGGER qdev_verifier_authorization_immutable');
       await assert.rejects(launchRequest(),/QDEV_VERIFIER_REQUEST_SCHEMA/);
@@ -354,11 +358,11 @@ test('v2 real host reads its own app evidence: two requests, unchanged profile, 
     for(const [i,f] of [first,second].entries()) {
       const port=portForRequest(restarted),handoff=buildVerifierHandoff({project:f.derived.project,binding:f.derived.binding,candidate:f.candidate});
       assert.equal((await port.submit(handoff,650000)).known,true);assert.deepEqual(await port.fetchVerdict(f.candidate),verdicts[i]);
-      assert.equal(runs().filter(commit=>commit===f.candidate.commit).length,1);
+      assert.equal(requestRuns().filter(commit=>commit===f.candidate.commit).length,1);
     }
     await app.query('INSERT INTO missioncontrol_permit_controls VALUES($1,$2,\'revoke\')',[first.pins.enrollment.ownerId,first.evidence.permit.document.permitId]);
     const handoff=buildVerifierHandoff({project:first.derived.project,binding:first.derived.binding,candidate:first.candidate});
     await assert.rejects(portForRequest(restarted).submit(handoff,650000),/403/);
-    assert.equal(runs().filter(commit=>commit===first.candidate.commit).length,1);
+    assert.equal(requestRuns().filter(commit=>commit===first.candidate.commit).length,1);
   } finally {await app.end();await first.cleanup();await second.cleanup();}
 });

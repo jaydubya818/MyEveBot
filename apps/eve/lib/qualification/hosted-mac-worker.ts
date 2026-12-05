@@ -1,4 +1,6 @@
 import { StaticArtifactCandidate } from "../../../../packages/myapps/src/static-artifact.ts";
+import { MAC_BUILD_WINDOW_MS } from '../../../../packages/myapps/src/static-build-claim.ts';
+import { canonical } from '../../../../packages/myapps/src/contracts.ts';
 import { stageArtifact } from "./artifact-staging.ts";
 import { bareSha256 } from "./delivery-observer.ts";
 import { candidateKey, type MacBuildRequest } from "./hosted-mac-build.ts";
@@ -45,11 +47,21 @@ export function macWorker(deps: MacWorkerDeps) {
    * durable single-use claim -> only then Docker/signing (deps.build) -> record the output durably -> stage the exact bytes to the local verifier.
    */
   const prepare = async (request: MacBuildRequest, hostedState: string): Promise<Built> => {
-    const { claimKey } = verifyMacBuildJob(request, deps.trust, deps.now?.());
+    const now=deps.now?.()??Date.now(),encoded=request?.authority?.factoryResult?.encoded;
+    if(typeof encoded!=='string'||encoded.length>1<<20)throw new MacJobRefused('MAC_JOB_RESULT_SHAPE');
+    let issuedAt:number;
+    try {issuedAt=Date.parse(JSON.parse(Buffer.from(encoded,'base64url').toString('utf8')).issuedAt);}catch {throw new MacJobRefused('MAC_JOB_RESULT_INVALID');}
+    if(!Number.isFinite(issuedAt)||issuedAt>now)throw new MacJobRefused('MAC_JOB_RESULT_KEY_WINDOW');
+    // Historical signature evidence may recover already recorded bytes, never authorize another build.
+    const { claimKey } = verifyMacBuildJob(request, deps.trust, issuedAt);
     const cached = built.get(claimKey);
-    if (cached) return cached;
+    if (cached) {
+      if(canonical(cached.request)!==canonical(request))throw new MacJobRefused('MAC_JOB_STORED_BINDING');
+      return cached;
+    }
     let output: MacBuildOutput | null = await deps.claims.loadBuilt(claimKey);
     if (!output) {
+      verifyMacBuildJob(request,deps.trust,now); // Fresh Docker/signing still requires the current bounded packaging window.
       if (hostedState === "VERIFIED") throw new MacJobRefused("MAC_JOB_NOT_RETAINED");
       if (await deps.claims.claim(claimKey, { candidate: request.candidate, requestId: request.binding.requestId, runId: request.binding.runId }) !== "CLAIMED")
         throw new MacJobRefused("MAC_JOB_ALREADY_CLAIMED");
@@ -60,6 +72,11 @@ export function macWorker(deps: MacWorkerDeps) {
       await deps.claims.saveBuilt(claimKey, { inventory: fresh.inventory, lockSha256: fresh.lockSha256, claim: fresh.claim, files });
       output = fresh;
     }
+    let retained: {binding:unknown;builtAt:string};
+    try {retained=JSON.parse(output.claim).payload;}catch {throw new MacJobRefused('MAC_JOB_STORED_BINDING');}
+    const completed=Date.parse(retained?.builtAt);
+    if(canonical(retained?.binding)!==canonical(request.binding)||!Number.isFinite(completed)||completed<issuedAt||completed>issuedAt+MAC_BUILD_WINDOW_MS||completed>(deps.now?.()??Date.now()))
+      throw new MacJobRefused('MAC_JOB_STORED_BINDING');
     const pins = { sourceCommit: request.candidate.commit, sourceTree: request.candidate.tree, lockSha256: output.lockSha256 };
     const artifact = await StaticArtifactCandidate.retain(output.inventory, pins, output.load);
     // The exact bytes reach the Mac's own verifier directly (loopback), before hosted can hand off the evaluation.

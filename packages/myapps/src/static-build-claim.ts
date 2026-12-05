@@ -4,6 +4,8 @@ import { isRetainedStaticArtifact, type StaticArtifactCandidate } from "./static
 
 export const STATIC_BUILD_CLAIM_DOMAIN = "myeve.static-build-claim/v1\0";
 export const STATIC_BUILD_CLAIM_MAX_BYTES = 8192;
+/** Unpaid artifact packaging only; never extends a Factory/MC execution permit. */
+export const MAC_BUILD_WINDOW_MS = 600_000;
 const invalid = () => new AppError("APP_BUILD_CLAIM_INVALID");
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 const hash = (value: unknown, length: number) => typeof value === "string" && new RegExp(`^[a-f0-9]{${length}}$`).test(value);
@@ -95,7 +97,7 @@ export function verifyStaticBuildClaim(encoded: unknown, candidate: StaticArtifa
       issuer.ownerId === expected.ownerId && issuer.factoryId === expected.factoryId &&
       issuer.factoryVersion === expected.factoryVersion && issuer.buildProfileDigest === expected.buildProfileDigest);
     const builtAt = timestamp(payload.builtAt), notBefore = timestamp(issuer.notBefore), notAfter = timestamp(issuer.notAfter);
-    requireValue(notBefore < notAfter && builtAt >= notBefore && builtAt < notAfter && builtAt <= timestamp(expected.deadline) && builtAt <= now);
+    requireValue(notBefore < notAfter && builtAt >= notBefore && builtAt < notAfter && builtAt <= timestamp(expected.deadline) + MAC_BUILD_WINDOW_MS && builtAt <= now);
     requireValue(typeof issuer.publicKeyPem === "string" && Buffer.byteLength(issuer.publicKeyPem) <= 4096 &&
       /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----\n?$/.test(issuer.publicKeyPem) && hash(issuer.spkiSha256, 64));
     const publicKey = createPublicKey(issuer.publicKeyPem);

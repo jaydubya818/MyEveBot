@@ -116,7 +116,7 @@ test('request authorization and verdict survive a new connection/handler; permit
         signer: ed25519Signer('fixture-verifier', pair.privateKey.export({type:'pkcs8',format:'pem'}).toString()),
         evaluator: { run: async () => { throw Error('unselected'); } },
         resolveRequest: async (candidate, phase, prior, artifact) => {
-          const authorized = await authenticateRequestBinding(f.pins, f.evidence, candidate, phase, artifact, phase === 'staging' ? f.permit.now + 1000 : f.now);
+          const authorized = await authenticateRequestBinding(f.pins, f.evidence, candidate, phase, artifact, f.now);
           return { authorization: {...authorized,criteria:'GENERIC',evaluatorId:'static-browser-v1',evaluatorSha256:h('a'),registrySha256:h('b')},
             evaluator: { run: async () => { runs++; return {outcome:'PASS',usedMicrousd:0}; } } };
         } });

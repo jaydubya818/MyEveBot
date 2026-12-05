@@ -346,7 +346,7 @@ export function staticBuildSourceFor(input: {
   return async candidate => {
     const exported = await input.export(candidate), binding = await input.binding(candidate);
     const artifact = await StaticArtifactCandidate.retain(exported.inventory, exported.pins, exported.load);
-    const builtAt = new Date(Math.min(input.now?.() ?? Date.now(), Date.parse(binding.deadline))).toISOString();
+    const builtAt = new Date(input.now?.() ?? Date.now()).toISOString();
     const claim = await attestStaticBuild({ binding, artifact, keyId: input.issuer.keyId, builtAt, sign: input.sign });
     return { inventory: exported.inventory, claim, load: exported.load, lockSha256: exported.pins.lockSha256, binding, issuer: input.issuer };
   };

@@ -32,7 +32,7 @@ test('two different MC-authenticated requests choose registered and generic prot
       evaluationDeadlineMs: 1000, signer: ed25519Signer('fixture-verifier', key.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()),
       now: () => Math.max(first.now, second.now), resolveRequest: async (candidate, phase, prior, artifact) => {
         const f = byArtifact.get(candidate.buildArtifactSha256); assert(f);
-        const authenticated = await authenticateRequestBinding(first.pins, f.evidence, candidate, phase, artifact, phase === 'staging' ? f.permit.now + 1000 : Math.max(first.now, second.now));
+        const authenticated = await authenticateRequestBinding(first.pins, f.evidence, candidate, phase, artifact, Math.max(first.now, second.now));
         const selected = registry.select(authenticated.requestSha256, authenticated.expected.protectedSpecificationSha256);
         return { authorization: { ...authenticated, criteria: selected.criteria, evaluatorId: selected.id, evaluatorSha256: selected.specificationSha256, registrySha256: registry.digest }, evaluator: selected.evaluator };
       } };
