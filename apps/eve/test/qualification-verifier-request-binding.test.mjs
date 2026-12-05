@@ -45,6 +45,14 @@ test('an expired permit authenticates historical admission for the exact pinned 
     assert.deepEqual(await authenticateRequestBinding(f.pins, f.evidence, f.candidate, 'handoff', f.artifact, f.now), a);
   } finally { await f.cleanup(); }
 });
+test('a final stage built on the previous stage candidate authenticates; its input is bound by the signed Factory Result', async () => {
+  const f = await requestFixture(undefined, undefined, undefined, { templateInput: { commit: '7'.repeat(40), tree: '8'.repeat(40) } });
+  try {
+    assert.notEqual(f.pins.bundle.template.installation.inputCommit, f.evidence.build.request.binding.inputCommit);
+    const a = await authenticateRequestBinding(f.pins, f.evidence, f.candidate, 'handoff', f.artifact, f.now);
+    assert.equal(a.requestSha256, f.derived.requestSha256);
+  } finally { await f.cleanup(); }
+});
 for (const [name, mutate] of [
   ['wrong permit signature', f => { f.evidence.permit.signature = 'A'.repeat(86); }],
   ['tampered Work tuple material', f => { f.evidence.tupleMaterial.objective += ' extra'; }],
@@ -58,6 +66,7 @@ for (const [name, mutate] of [
     f.permit.document.work.tupleSha256 = digest(f.evidence.tupleMaterial); f.resign(); }],
   ['candidate not bound to the retained build', f => { f.evidence.build.request.binding.workId = 'another-work'; }],
   ['unverified build', f => { f.evidence.build.state = 'REQUESTED'; }],
+  ['a build input that differs from the signed Factory Result', f => { f.evidence.build.request.binding.inputCommit = '9'.repeat(40); }],
 ]) test('refuses ' + name + ' before producing a verdict', async () => {
   const f = await requestFixture();
   try { mutate(f); await assert.rejects(authenticateRequestBinding(f.pins, f.evidence, f.candidate, 'handoff', f.artifact, f.now)); }

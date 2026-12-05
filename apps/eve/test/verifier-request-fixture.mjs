@@ -20,8 +20,10 @@ export async function requestFixture(request = 'Build a React task management ap
     issuedAt: new Date(now+(timing.factoryOffsetMs??60000)).toISOString(),
     ...(shared ? { key: { privateKey: shared.factory.privateKey, publicKey: createPublicKey(shared.factory.privateKey) } } : {}) });
   const h = 'a'.repeat(64), start = '2026-01-01T00:00:00.000Z', end = '2099-01-01T00:00:00.000Z';
-  const template = { installation: { profile: 'myeve.private-beta.owner/v1', environment: 'myeve-pb-fixture', repository: 'fixture/app', inputCommit: f.binding.inputCommit,
-    inputTree: f.binding.inputTree, outputBranch: 'fixture/requests', operatingProfileSha256: h, factoryVersionSha256: f.binding.factoryVersion,
+  // timing.templateInput simulates a multi-stage journey: the template holds the stage-1 baseline while the signed final stage builds on a later input.
+  const baseInput = timing.templateInput ?? { commit: f.binding.inputCommit, tree: f.binding.inputTree };
+  const template = { installation: { profile: 'myeve.private-beta.owner/v1', environment: 'myeve-pb-fixture', repository: 'fixture/app', inputCommit: baseInput.commit,
+    inputTree: baseInput.tree, outputBranch: 'fixture/requests', operatingProfileSha256: h, factoryVersionSha256: f.binding.factoryVersion,
     sources: { myeve: '1'.repeat(40), factory: '2'.repeat(40), relay: '3'.repeat(40), missioncontrol: '4'.repeat(40) } },
     plan: { slot: 'Q1', stages: [1, 2, 3, 4].map(stage => ({ stage, workCeilingMicrousd: 1300000,
       operations: [{ key: 'stage-' + stage, purpose: stage === 4 ? 'VERIFIER' : stage === 3 ? 'FACTORY' : 'CODING', reserveMicrousd: 650000 }] })) } };

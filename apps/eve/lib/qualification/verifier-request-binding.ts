@@ -74,10 +74,11 @@ export async function authenticateRequestBinding(pins: RequestVerifierPins, evid
   requireBinding(build.request.candidate.commit === candidate.commit && build.request.candidate.tree === candidate.tree && b.candidateCommit === candidate.commit && b.candidateTree === candidate.tree &&
     b.ownerId === e.ownerId && b.workId === work.id && b.workVersion === work.version && b.workGeneration === work.generation &&
     b.agentId === pins.engineering.agentId && b.factoryId === e.ownerFactoryAdapter.factoryId && b.factoryVersion === e.factoryVersion && b.appId === pins.hosted.build.appId &&
-    b.inputCommit === pins.bundle.template.installation.inputCommit && b.inputTree === pins.bundle.template.installation.inputTree &&
     b.sourceDigest === e.ownerFactoryAdapter.sourceDigest && b.configurationDigest === e.ownerFactoryAdapter.configurationDigest &&
     build.request.projectSha256 === expected.projectSha256 && build.request.sourceSha256 === expected.sourceSha256 &&
     build.request.protectedSpecificationSha256 === expected.protectedSpecificationSha256, 'QDEV_REQUEST_BUILD_BINDING');
+  // The build input is not compared with the template baseline: a final stage builds on the previous stage's candidate.
+  // verifyMacBuildJob below binds inputCommit/inputTree to the Factory-signed stage Result, which is the authority for it.
   // Staging grants byte custody only. Authenticate the signed Factory evidence at its historical issuance,
   // so retrying an upload after a deadline never invents a completion time or new execution authority.
   const encoded = build.request.authority.factoryResult.encoded;
