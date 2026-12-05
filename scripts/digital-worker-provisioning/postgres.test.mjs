@@ -8,6 +8,7 @@ import pg from 'pg';
 import { hash } from './workflow.mjs';
 import { databaseIdentity, accountingAdapter, snapshotAdapter, fingerprint, ledgerProbe } from './postgres.mjs';
 import { qdevAccountingOwnerId } from '../../apps/eve/lib/qualification/qdev-owner.ts';
+import { databaseIsolation } from './operator.mjs';
 
 const url = process.env.MYEVE_PROVISION_TEST_DATABASE;
 assert(url, 'Set MYEVE_PROVISION_TEST_DATABASE to a dedicated disposable localhost /postgres database');
@@ -29,6 +30,11 @@ try {
     CREATE TABLE work_receipts(id integer PRIMARY KEY, state text, exposure bigint);
     INSERT INTO chat_threads VALUES(1,'${label} private conversation'),(2,'${label} remembered preference');
     INSERT INTO work_receipts VALUES(1,'UNKNOWN',1300000);`);
+  await admin.query(`GRANT CONNECT ON DATABASE ${names[0]} TO ${roles[0]}`);
+  await a.query(`CREATE SCHEMA capability_control;
+    CREATE TABLE capability_control.installations(id text); CREATE TABLE capability_control.platform_owner_bindings(id text);
+    CREATE TABLE capability_control.evidence(id text); CREATE TABLE capability_control.relay_agent_evidence(id text);
+    GRANT USAGE ON SCHEMA capability_control TO ${roles[0]}`);
   const base = await readFile(new URL('../../apps/eve/lib/external-alpha/qualification-accounting.sql', import.meta.url), 'utf8');
   const owner = await readFile(new URL('../../apps/eve/lib/external-alpha/owner-cohorts.sql', import.meta.url), 'utf8');
   for (const [c, role, name] of [[acctA, roles[0], names[3]], [acctB, roles[1], names[4]]]) {
@@ -69,6 +75,8 @@ try {
     try { await assert.rejects(rt.query('SELECT * FROM qdev_owner'), /permission denied/); }
     finally { await rt.end(); }
     assert.deepEqual((await b.query('SELECT content FROM chat_threads ORDER BY id')).rows.map(r => r.content), ['B private conversation', 'B remembered preference']);
+    assert.equal(await databaseIsolation({ runtimeUrlFile: await file('app-runtime', dburl(names[0], roles[0])), identity: databaseIdentity(dburl(names[0])), runtimeRole: roles[0],
+      otherDatabaseUrlFiles: [await file('other-app', dburl(names[1]))] }), true);
   });
   await test('full snapshot restores exact conversations and UNKNOWN exposure into an isolated database', async () => {
     const before = await fingerprint(a);
