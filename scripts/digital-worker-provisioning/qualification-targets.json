@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "status": "INVENTORY_ONLY_NOT_QUALIFIED",
+  "integrationOwner": "012LggsNbVNr68eZ3JfwcT3w",
+  "ownerChat": "https://claude.ai/chat/f85b5248-73a3-4d01-a265-5ac8c78b43b4",
+  "baseSourceSha": "141fafb5c228519f73af20a49a82361a30f12a75",
+  "observations": [
+    {
+      "installationId": "jay",
+      "projectId": "prj_L6faw25wnFGUZtrLKBIccg8gIDLR",
+      "origin": "https://sofie-personal-agent.vercel.app",
+      "observedDeploymentId": "dpl_9cVVDC3ULBPeYJmxzRJA7N6WpVvS",
+      "liveWorkQualification": "PENDING_OWNER_EVIDENCE"
+    },
+    {
+      "installationId": "tester-1",
+      "projectId": "prj_cx8tp5APwrmDddJ3E8EtVaDbivHW",
+      "origin": "https://myeve-alpha-tester-1.vercel.app",
+      "observedDeploymentId": "dpl_51uRvxLAT2kGQ5yJEr3vPV4S4tuj",
+      "snapshotPath": "~/.myeve-private-beta/installations/tester-1/snapshots/pre-migration-20261205.dump",
+      "snapshotObservation": "FILE_PRESENT_RESTORE_NOT_QUALIFIED_HERE",
+      "liveWorkQualification": "PENDING_OWNER_BUILDS_AND_INSTALLATION"
+    },
+    {
+      "installationId": "tester-2",
+      "projectId": "prj_Sm27Djch1O9tc4wDIL2roh3OrTvo",
+      "origin": "https://myeve-alpha-tester-2.vercel.app",
+      "observedDeploymentId": "dpl_69MQjwjnCbK3Ap5jZ94t98pZAKTG",
+      "snapshotPath": "~/.myeve-private-beta/installations/tester-2/snapshots/pre-migration-20261205.dump",
+      "snapshotObservation": "FILE_PRESENT_RESTORE_NOT_QUALIFIED_HERE",
+      "liveWorkQualification": "PENDING_TESTER_1_QUALIFICATION"
+    }
+  ],
+  "note": "Observed aliases are not rollout authority or automatic rollback choices. The owner re-reads them and confirms forward-schema compatibility before apply or rollback. Existing owner IDs, database identities and credentials must be recovered from private custody; none are invented here."
+}

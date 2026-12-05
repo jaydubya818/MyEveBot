@@ -87,7 +87,8 @@
       "codex/sofie-eve-1-0": false,
       "codex/production-integration-20261128": false,
       "claude/sofie-owner-ops-20261204": false,
-      "claude/sofie-owner-cohorts-20261204": false
+      "claude/sofie-owner-cohorts-20261204": false,
+      "codex/digital-worker-provisioning-20261204": false
     }
   },
   "functions": {
