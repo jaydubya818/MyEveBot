@@ -19,6 +19,8 @@ node --import tsx scripts/digital-worker-provisioning/cli.mjs --rollback tester-
 
 Tester apply requires evidence of two distinct, completed owner builds first. Qualification order is owner → tester-1 → tester-2. The inventory in `qualification-targets.json` records existing projects and observed aliases; it is deliberately not an executable manifest or a qualification receipt.
 
+The existing OWNER installation is inspect-only under this tool: use `--plan` only. Its live services remain managed by the sole owner's `hosted-refresh.sh`. Existing matching launch-agent labels with different arguments correctly stop inspection; this tool never replaces them. `--apply` is for the two existing tester installations after the owner qualification gate.
+
 On a new installation, plan inspection stops at the first proven missing prerequisite. The remaining steps are reported as `pending`/`DEPENDENCY_PENDING`, not falsely marked absent or inspected against artifact files that have not been generated. Accounting's source digest is derived automatically from the canonical request bundle; an optional supplied digest must match before registration.
 
 ## Private configuration

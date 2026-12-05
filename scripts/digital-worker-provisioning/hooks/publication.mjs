@@ -5,6 +5,21 @@ import { privateJson } from '../store.mjs';
 import { secretFile } from '../postgres.mjs';
 import { readJson, exists, run } from './common.mjs';
 
+/** CLI archive uploads lack Git metadata. A redeploy inherits source only through a bounded, same-project provider lineage. */
+export async function deploymentSourceSha(client, deployment, projectId, attestations = {}) {
+  const seen = new Set();
+  for (let hops = 0; hops <= 5; hops++) {
+    const id = deployment.id ?? deployment.uid;
+    requireThat(typeof id === 'string' && deployment.projectId === projectId && !seen.has(id), 'VERCEL_SOURCE_LINEAGE_REQUIRED');
+    seen.add(id);
+    const attested = attestations[id], source = deployment.meta?.githubCommitSha ?? deployment.meta?.gitCommitSha ?? (attested?.evidenceRef ? attested.sourceSha : null);
+    if (source) return source;
+    requireThat(hops < 5 && deployment.meta?.action === 'redeploy' && typeof deployment.meta?.originalDeploymentId === 'string', 'VERCEL_SOURCE_LINEAGE_REQUIRED');
+    deployment = await client.deployment(deployment.meta.originalDeploymentId);
+  }
+  requireThat(false, 'VERCEL_SOURCE_LINEAGE_REQUIRED');
+}
+
 export function vercelClient(config, fetcher = fetch) {
   async function call(path, method = 'GET', body) {
     const url = new URL('https://api.vercel.com' + path); url.searchParams.set('teamId', config.teamId);
@@ -40,8 +55,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
     const d = await client.deployment(alias.deploymentId);
     requireThat(d.projectId === m.projectId && d.readyState === 'READY', 'VERCEL_CURRENT_DEPLOYMENT_REQUIRED');
     // Re-pin/refresh can only rebuild the project's current approved source. A source upgrade stays with the sole owner's release operation.
-    const attested = cfg.sourceAttestations?.[d.id ?? d.uid];
-    const source = d.meta?.githubCommitSha ?? d.meta?.gitCommitSha ?? (attested?.evidenceRef ? attested.sourceSha : null);
+    const source = await deploymentSourceSha(client, d, m.projectId, cfg.sourceAttestations);
     requireThat(source === m.sourceSha && cfg.currentSourceSha === m.sourceSha, 'VERCEL_CURRENT_SOURCE_MISMATCH');
     return d;
   }

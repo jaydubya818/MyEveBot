@@ -8,7 +8,7 @@ import { canonical, hash } from '../workflow.mjs';
 import { mergeEntry, mapEntry, mergeSharedEntry, run } from './common.mjs';
 import { launchdPlist } from './mac.mjs';
 import { recoverWorkloadToken } from './relay-runtime.mjs';
-import { publicationHooks } from './publication.mjs';
+import { publicationHooks, deploymentSourceSha } from './publication.mjs';
 
 test('shared MC maps preserve owner and other connections for all existing formats', async () => {
   for (const input of [{ jay: { secret: 'owner-secret' }, other: { keyId: 'other-key' } },
@@ -58,11 +58,13 @@ test('publication preserves unrelated env, applies once, and recovers a lost red
     await mkdir(join(root, '.vercel')); await writeFile(join(root, '.vercel/project.json'), JSON.stringify({ projectId: 'project', orgId: 'team' }), { mode: 0o600 });
     await writeFile(join(root, 'previous.env'), 'SECRET=old-value\n', { mode: 0o600 });
     const manifest = { installationId: 'tester-1', ownerId: 'person', projectId: 'project', origin: 'https://tester.example.com', sourceSha: 'a'.repeat(40), rollbackDeploymentId: 'old' };
-    const config = { manifest, stateDirectory: root, publication: { directory: root, teamId: 'team', previousEnvironmentFile: join(root, 'previous.env'), currentSourceSha: manifest.sourceSha } };
+    const config = { manifest, stateDirectory: root, publication: { directory: root, teamId: 'team', previousEnvironmentFile: join(root, 'previous.env'), currentSourceSha: manifest.sourceSha,
+      sourceAttestations: { old: { sourceSha: manifest.sourceSha, evidenceRef: 'operator reviewed original CLI archive' } } } };
     let rows = [{ id: 'secret', key: 'SECRET', value: 'old-value', type: 'sensitive', target: ['production'] }, { id: 'untouched', key: 'OTHER', value: 'keep', type: 'plain', target: ['production'] }];
     let alias = 'old', writes = 0, builds = 0;
     const client = { list: async () => structuredClone(rows), upsert: async (_, entries) => { writes++; for (const e of entries) { const i = rows.findIndex(r => r.key === e.key); const next = { id: e.key, ...e }; if (i >= 0) rows[i] = next; else rows.push(next); } },
-      alias: async () => ({ projectId: 'project', deploymentId: alias }), deployment: async id => ({ id, projectId: 'project', readyState: 'READY', meta: { githubCommitSha: manifest.sourceSha } }),
+      alias: async () => ({ projectId: 'project', deploymentId: alias }), deployment: async id => ({ id, projectId: 'project', readyState: 'READY', source: 'cli',
+        meta: id === 'old' ? { action: 'create' } : { action: 'redeploy', originalDeploymentId: 'old' } }),
       redeploy: async () => { builds++; alias = 'new'; throw Error('acknowledgment lost'); },
       remove: async (_, id) => { rows = rows.filter(e => e.id !== id); }, rollback: async id => { alias = id; } };
     const hooks = publicationHooks(config, client), entries = [{ key: 'SECRET', value: 'new-value', type: 'sensitive', target: ['production'] },
@@ -76,4 +78,17 @@ test('publication preserves unrelated env, applies once, and recovers a lost red
     rows.find(e => e.key === 'SECRET').value = 'wrong'; rows.find(e => e.key === 'SECRET').comment = 'wrong';
     assert.equal(await hooks.rollbackReadback(), false);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('CLI redeploy lineage inherits an attested archive source and rejects foreign, cyclic, broken or overlong chains', async () => {
+  const root = { id: 'original', projectId: 'project', source: 'cli', meta: { action: 'create' } }, sha = 'a'.repeat(40);
+  const records = { original: root, second: { id: 'second', projectId: 'project', source: 'cli', meta: { action: 'redeploy', originalDeploymentId: 'original' } },
+    third: { id: 'third', projectId: 'project', source: 'cli', meta: { action: 'redeploy', originalDeploymentId: 'second' } } };
+  const client = { deployment: async id => { assert(records[id], 'unknown deployment'); return records[id]; } }, attestations = { original: { sourceSha: sha, evidenceRef: 'reviewed git archive receipt' } };
+  assert.equal(await deploymentSourceSha(client, records.third, 'project', attestations), sha);
+  records.second.projectId = 'foreign'; await assert.rejects(deploymentSourceSha(client, records.third, 'project', attestations), /VERCEL_SOURCE_LINEAGE_REQUIRED/); records.second.projectId = 'project';
+  records.second.meta.originalDeploymentId = 'third'; await assert.rejects(deploymentSourceSha(client, records.third, 'project', attestations), /VERCEL_SOURCE_LINEAGE_REQUIRED/);
+  records.second.meta.originalDeploymentId = 'original'; await assert.rejects(deploymentSourceSha(client, records.third, 'project', {}), /VERCEL_SOURCE_LINEAGE_REQUIRED/);
+  for (let i = 1; i <= 6; i++) records['hop' + i] = { id: 'hop' + i, projectId: 'project', meta: { action: 'redeploy', originalDeploymentId: i === 1 ? 'original' : 'hop' + (i - 1) } };
+  await assert.rejects(deploymentSourceSha(client, records.hop6, 'project', attestations), /VERCEL_SOURCE_LINEAGE_REQUIRED/);
 });

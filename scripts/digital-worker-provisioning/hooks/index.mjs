@@ -8,7 +8,7 @@ import { relayHook } from './relay.mjs';
 import { missionControlHook } from './missioncontrol.mjs';
 import { capabilityHook } from './capability.mjs';
 import { factoryHook, macClient } from './mac.mjs';
-import { publicationHooks, vercelClient } from './publication.mjs';
+import { publicationHooks, vercelClient, deploymentSourceSha } from './publication.mjs';
 import { inspectArtifacts, ensureArtifacts } from './generation.mjs';
 
 /** Versioned hooks; private custody contains only configuration, reviewed evidence and secret files. */
@@ -98,9 +98,8 @@ export async function createInstallationHooks(config) {
     const { deriveOwnerJourney } = await import('../../../apps/eve/lib/qualification/owner-request.ts');
     hostedProfileSchema.parse(profile);
     const provider = vercelClient(config.publication), alias = await provider.alias(profile.servedOrigin), deployed = await provider.deployment(e.deploymentId);
-    const attested = target.sourceAttestations?.[e.deploymentId];
     requireThat(alias.projectId === target.projectId && alias.deploymentId === e.deploymentId && deployed.projectId === target.projectId && deployed.readyState === 'READY' &&
-      (deployed.meta?.githubCommitSha ?? deployed.meta?.gitCommitSha ?? (attested?.evidenceRef ? attested.sourceSha : null)) === e.sourceSha, 'HOSTED_DEPLOYMENT_BINDING_REQUIRED');
+      await deploymentSourceSha(provider, deployed, target.projectId, target.sourceAttestations) === e.sourceSha, 'HOSTED_DEPLOYMENT_BINDING_REQUIRED');
     const c = await connect(target.databaseUrlFile, target.databaseIdentity), database = { query: async (q, p) => (await c.query(q, p)).rows };
     try {
       const results = await listHostedPreviewResults(database, profile);
