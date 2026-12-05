@@ -69,11 +69,16 @@ export async function createAdapters(config) {
   requireThat(!config.ownerHooksModule, 'VERSIONED_INSTALLATION_HOOKS_REQUIRED');
   const { createInstallationHooks } = await import('./hooks/index.mjs');
   const hooks = await createInstallationHooks(config);
+  const accounting = async () => {
+    const requests = await hooks.deriveProbeRequests(config.manifest), sourceSha256 = requests[0].project.sourceSha256;
+    requireThat(!config.accounting.sourceSha256 || config.accounting.sourceSha256 === sourceSha256, 'ACCOUNTING_DERIVED_SOURCE_MISMATCH');
+    return accountingAdapter({ ...config.accounting, sourceSha256 });
+  };
   const adapters = {
     identity: identityAdapter({ ...config.identity, readExistingIdentity: hooks.readExistingIdentity, inspectArtifacts: hooks.inspectArtifacts, ensureArtifacts: hooks.ensureArtifacts }),
     snapshot: snapshotAdapter({ ...config.snapshot, quiescent: hooks.quiescent }),
     database: migrationAdapter(config.database),
-    accounting: accountingAdapter(config.accounting),
+    accounting: { inspect: async context => (await accounting()).inspect(context), apply: async context => (await accounting()).apply(context) },
     environment: environmentAdapter({ ...config.environment, publish: hooks.publishEnvironment, readback: hooks.environmentReadback }),
     isolation: async manifest => {
       for (const [kind, resource] of Object.entries({ app: 'appDatabase', accounting: 'accountingDatabase', journal: 'journalDatabase', witness: 'witnessDatabase' })) {

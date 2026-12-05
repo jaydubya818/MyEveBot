@@ -84,14 +84,21 @@ export async function provision({ manifest: m, registry, adapters, store, operat
         await requireHostedWork(m, adapters.hostedWork, m.ownerQualification.installationId, m.ownerQualification.sourceSha);
         if (m.installationId === 'tester-2') await requireHostedWork(m, adapters.hostedWork, 'tester-1', m.sourceSha);
       }
+      let dependencyPending = false;
+      state.planPending = [];
       for (const step of steps) {
+        if (!apply && dependencyPending) {
+          state.planPending.push(step);
+          await record(step, 'DEPENDENCY_PENDING');
+          continue;
+        }
         const adapter = adapters[step];
         requireThat(adapter && typeof adapter.inspect === 'function', 'ADAPTER_REQUIRED_' + step);
         const context = { manifest: m, binding, idempotencyKey: hash([m.installationId, binding, step]), state };
         let observed = await adapter.inspect(context);
         requireThat(['MATCH', 'MISSING'].includes(observed?.status), 'STEP_UNRESOLVED_' + step);
         if (observed.status === 'MISSING') {
-          if (!apply) { await record(step, 'PLANNED'); continue; }
+          if (!apply) { state.planPending.push(step); dependencyPending = true; await record(step, 'PLANNED'); continue; }
           requireThat(step === 'identity' || state.completed.identity, 'IDENTITY_READBACK_REQUIRED');
           requireThat(['identity', 'snapshot'].includes(step) || state.completed.snapshot, 'SNAPSHOT_REQUIRED');
           requireThat(typeof adapter.apply === 'function', 'STEP_NOT_AUTOMATED_' + step);

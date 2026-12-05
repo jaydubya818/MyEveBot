@@ -20,7 +20,7 @@ try {
   const adapters = await module.createAdapters(config);
   const args = { manifest, registry: config.registry, adapters, store, operator: process.env.MYEVE_INTEGRATION_OPERATOR };
   const state = command === 'rollback' ? await rollback(args) : command === 'verify' ? await verify(args) : await provision({ ...args, apply: command === 'apply' });
-  console.log(JSON.stringify({ installationId: manifest.installationId, status: state.status, completed: Object.keys(state.completed) }));
+  console.log(JSON.stringify({ installationId: manifest.installationId, status: state.status, completed: Object.keys(state.completed), pending: state.planPending ?? [] }));
 } catch (error) {
   console.error(JSON.stringify({ status: 'BLOCKED', code: /^[A-Z][A-Z_0-9]{1,100}$/.test(error.message) ? error.message : 'PROVISIONING_OPERATION_UNRESOLVED' }));
   process.exitCode = 1;

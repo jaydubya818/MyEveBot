@@ -19,6 +19,8 @@ node --import tsx scripts/digital-worker-provisioning/cli.mjs --rollback tester-
 
 Tester apply requires evidence of two distinct, completed owner builds first. Qualification order is owner → tester-1 → tester-2. The inventory in `qualification-targets.json` records existing projects and observed aliases; it is deliberately not an executable manifest or a qualification receipt.
 
+On a new installation, plan inspection stops at the first proven missing prerequisite. The remaining steps are reported as `pending`/`DEPENDENCY_PENDING`, not falsely marked absent or inspected against artifact files that have not been generated. Accounting's source digest is derived automatically from the canonical request bundle; an optional supplied digest must match before registration.
+
 ## Private configuration
 
 The owner creates one 0600 configuration file under `~/.myeve-private-beta/installations/<id>/`. No secret values belong in that file. Required top-level fields:
@@ -33,7 +35,7 @@ The owner creates one 0600 configuration file under `~/.myeve-private-beta/insta
 | `identity` | `recordPath`; canonical existing identity is supplied by the owner's authoritative reader |
 | `snapshot` | Private output `directory`, source `databases` (name, physical identity, existing URL file), distinct empty `restoreDatabases` keyed by source name, optional pinned pg_dump/pg_restore paths |
 | `database` | Existing app operator `urlFile` and canonical physical `identity` |
-| `accounting` | Existing accounting `urlFile`, physical `identity`, `credentialFile`, accounting UUID, pinned `sourceSha256`, and existing authorized `validUntil` |
+| `accounting` | Existing accounting `urlFile`, physical `identity`, `credentialFile`, accounting UUID and existing authorized `validUntil`; `sourceSha256` is derived from the bundle, with optional equality assertion |
 | `environment` | Private `stagePath` and semantic credential/artifact `files` described below |
 | `isolation` | App `runtimeUrlFile`, `identity`, `runtimeRole`, and `otherDatabaseUrlFiles`; nested `accounting`, `journal`, `witness` use the same shape. Qualification requires credential denial against both other installations for every database kind, protected-table denial and no administrator role. Journal permits append/read, denies mutation. The OWNER profile does not claim witness custody |
 | `ledger` | Existing accounting runtime/admin URL files, physical identity and existing credential file; two canonical derived requests come from the owner hook |

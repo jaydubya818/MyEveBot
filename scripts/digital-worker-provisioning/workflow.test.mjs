@@ -76,6 +76,13 @@ test('configuration complete without hosted evidence never becomes ready', async
   assert.equal(Object.keys(f.read().completed).length, steps.length);
 });
 
+test('a first-install plan defers dependent inspection until missing identity artifacts exist', async () => {
+  const f = fixture();
+  for (const step of steps.slice(1)) f.args.adapters[step].inspect = async () => { throw Error('dependent configuration is not generated yet'); };
+  const plan = await provision({ ...f.args, apply: false });
+  assert.equal(plan.status, 'PLANNED'); assert.deepEqual(plan.planPending, steps); assert.equal(f.calls.size, 0);
+});
+
 test('tester-2 waits for tester-1 qualification as well as the two owner builds', async () => {
   const f = fixture(manifest('tester-2', 'TESTER'));
   f.args.adapters.hostedWork = async id => id === 'jay' ? workEvidence(id) : null;
