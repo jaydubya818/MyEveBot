@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaticArtifactCandidate } from "../../../../packages/myapps/src/static-artifact.ts";
+import { MAC_BUILD_WINDOW_MS } from '../../../../packages/myapps/src/static-build-claim.ts';
 import { ArtifactStagingStore } from "./artifact-staging.ts";
 import type { MacBuildRequest } from "./hosted-mac-build.ts";
 import { fileMacJobClaims, macBuildAuthority, MacJobRefused, memoryMacJobClaims, verifyMacBuildJob, type MacJobTrust } from "./hosted-mac-job.ts";
@@ -18,7 +19,7 @@ import { attestStaticBuild } from "./static-build-export.ts";
 import { createVerifierHandler, ed25519Signer, memoryVerifierStore } from "./verifier-service.ts";
 
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
-const f = stage3ResultFixture();
+const f = stage3ResultFixture({issuedAt:new Date(Date.now()-2000).toISOString()});
 const installation = { installationId: "prj_hosted_owner", ownerId: "jay" };
 const trust: MacJobTrust = { ...installation, resultKeys: [f.resultKey], lockSha256: "a".repeat(64), buildProfileDigest: "b".repeat(64) };
 const project = { projectSha256: "5".repeat(64), sourceSha256: "6".repeat(64), protectedSpecificationSha256: "7".repeat(64) };
@@ -51,7 +52,7 @@ describe("verifyMacBuildJob (pure)", () => {
     expect(code(() => verifyMacBuildJob(job({ binding: { ...f.binding, runId: "33333333-3333-4333-8333-333333333333" } as never }), trust))).toBe("MAC_JOB_RESULT_BINDING");
     expect(code(() => verifyMacBuildJob(job({ binding: { ...f.binding, candidateCommit: "c".repeat(40) } as never }), trust))).toBe("MAC_JOB_BINDING");
     expect(code(() => verifyMacBuildJob(job({ binding: { ...f.binding, lockSha256: "9".repeat(64) } as never }), trust))).toBe("MAC_JOB_PINS");
-    expect(code(() => verifyMacBuildJob(job({ binding: { ...f.binding, deadline: new Date(Date.now() - 1000).toISOString() } as never }), trust))).toBe("MAC_JOB_EXPIRED");
+    expect(code(() => verifyMacBuildJob(job({ binding: { ...f.binding, deadline: new Date(Date.now() - MAC_BUILD_WINDOW_MS - 1000).toISOString() } as never }), trust))).toBe("MAC_JOB_EXPIRED");
     // Revoked Factory key.
     expect(code(() => verifyMacBuildJob(job(), { ...trust, resultKeys: [{ ...f.resultKey, revokedAt: "2026-11-05T11:00:00.000Z" }] }))).toBe("MAC_JOB_RESULT_KEY_WINDOW");
     // A tampered (re-encoded) manifest no longer matches the signature.
@@ -71,7 +72,7 @@ describe("macWorker executes only verified, claimed jobs", () => {
   const inventory = (c: { commit: string; tree: string }) => ({ schema: "myeve.dashboard.build-inventory/v1", scope: "BROWSER_BUILD_ONLY", sourceCommit: c.commit, sourceTree: c.tree,
     lockSha256: "a".repeat(64), node: "v24.0.0", files: Object.entries(files).map(([path, b]) => ({ path, bytes: b.length, sha256: sha(b) })),
     independentVerification: "NOT_ESTABLISHED", signedResult: false, releaseQualified: false });
-  const setup = (builds: Array<{ request: unknown; state: string; artifactSha256: string | null; previewReady: boolean }>, claims = memoryMacJobClaims()) => {
+  const setup = (builds: Array<{ request: unknown; state: string; artifactSha256: string | null; previewReady: boolean }>, claims = memoryMacJobClaims(), now=Date.now) => {
     const verifier = createVerifierHandler({ credentialSha256: [sha(VERIFIER_CREDENTIAL)], expected: project, assurance: "PRIVATE_BETA_LOCAL", paid: false,
       evaluator: { run: async () => ({ outcome: "PASS", usedMicrousd: 0 }) }, signer: ed25519Signer("verifier-1", String(verifierKey.privateKey.export({ type: "pkcs8", format: "pem" }))),
       store: memoryVerifierStore(), artifacts: new ArtifactStagingStore({ root: stagingRoot }), evaluationDeadlineMs: 10_000 });
@@ -85,12 +86,12 @@ describe("macWorker executes only verified, claimed jobs", () => {
     const build = vi.fn(async (request: MacBuildRequest) => {
       const inv = inventory(request.candidate), load = async (p: string) => files[p];
       const artifact = await StaticArtifactCandidate.retain(inv, { sourceCommit: request.candidate.commit, sourceTree: request.candidate.tree, lockSha256: "a".repeat(64) }, load);
-      const claim = await attestStaticBuild({ binding: request.binding, artifact, keyId: "build-1", builtAt: "2026-11-05T12:00:00.000Z", sign: m => sign(null, Buffer.from(m), issuer.privateKey) });
+      const claim = await attestStaticBuild({ binding: request.binding, artifact, keyId: "build-1", builtAt: new Date().toISOString(), sign: m => sign(null, Buffer.from(m), issuer.privateKey) });
       return { inventory: inv, lockSha256: "a".repeat(64), claim, load };
     });
     const worker = macWorker({ hosted: { origin: "https://sofie.example.com", credential: "m".repeat(43), fetch: hosted },
       verifier: { origin: "http://127.0.0.1:8795", credential: VERIFIER_CREDENTIAL, fetch: (async (i, init) => verifier(new Request(String(i), init))) as typeof fetch },
-      trust, claims, build });
+      trust, claims, build, now });
     return { worker, build, uploads, claims };
   };
 
@@ -105,7 +106,7 @@ describe("macWorker executes only verified, claimed jobs", () => {
 
   it("a foreign or expired job never reaches build()", async () => {
     for (const request of [{ ...job(), authority: macBuildAuthority({ installationId: "prj_tester", ownerId: "tester" }, f.signed) },
-      job({ binding: { ...f.binding, deadline: new Date(Date.now() - 1).toISOString() } as never })]) {
+      job({ binding: { ...f.binding, deadline: new Date(Date.now() - MAC_BUILD_WINDOW_MS - 1).toISOString() } as never })]) {
       const { worker, build } = setup([{ request, state: "REQUESTED", artifactSha256: null, previewReady: false }]);
       expect((await worker.once())[0]).toMatchObject({ step: "REFUSED" });
       expect(build).not.toHaveBeenCalled();
@@ -118,9 +119,11 @@ describe("macWorker executes only verified, claimed jobs", () => {
     expect(await first.worker.once()).toEqual([{ candidate: `${f.candidate.commit}.${f.candidate.tree}`, step: "BUILT_AND_STAGED" }]);
     expect(first.build).toHaveBeenCalledTimes(1);
     // Restart (fresh process, same claims): the job is re-sent; the recorded output is reused, Docker is never run again.
-    const replay = setup([{ request: job(), state: "UPLOADING", artifactSha256: null, previewReady: false }], claims);
+    const replay = setup([{ request: job(), state: "UPLOADING", artifactSha256: null, previewReady: false }], claims,()=>Date.now()+MAC_BUILD_WINDOW_MS+1000);
     expect(await replay.worker.once()).toEqual([{ candidate: `${f.candidate.commit}.${f.candidate.tree}`, step: "BUILT_AND_STAGED" }]);
     expect(replay.build).not.toHaveBeenCalled();
+    const expiredUnbuilt=setup([{request:job(),state:'REQUESTED',artifactSha256:null,previewReady:false}],memoryMacJobClaims(),()=>Date.now()+MAC_BUILD_WINDOW_MS+1000);
+    expect((await expiredUnbuilt.worker.once())[0]).toMatchObject({step:'REFUSED',code:'MAC_JOB_EXPIRED'});expect(expiredUnbuilt.build).not.toHaveBeenCalled();
   });
 
   it("a claimed-but-unfinished job (crash during build) stays refused; a VERIFIED job without a recorded build is never rebuilt", async () => {

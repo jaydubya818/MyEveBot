@@ -7,6 +7,14 @@ import { verdictSchema, type SignedVerdict, type Verdict } from "./verdict.ts";
 import { VERDICT_ASSURANCE, type VerdictAssurance } from "./journey-profile.ts";
 import { ARTIFACT_COMMIT_BODY_LIMIT, ARTIFACT_PATHS, ArtifactStagingRefused, artifactRoutes, type ArtifactStagingStore, type StagedArtifact } from "./artifact-staging.ts";
 
+export type RequestVerifierAuthorization = {
+  permitSha256: string; requestSha256: string; workId: string;
+  expected: { projectSha256: string; sourceSha256: string; protectedSpecificationSha256: string };
+  criteria: 'GENERIC' | 'REQUEST_SPECIFIC'; evaluatorId: string; evaluatorSha256: string; registrySha256: string;
+};
+export type RequestVerifierResolver = (candidate: VerifierCandidate, phase: 'staging' | 'handoff', prior?: RequestVerifierAuthorization, artifact?: StagedArtifact) =>
+  Promise<{ authorization: RequestVerifierAuthorization; evaluator: QuiescentEvaluator }>;
+
 /**
  * Server side of the `/qdev/v1` verifier contract that `HttpVerifierPort` consumes: the framework-neutral request handler of the
  * independently administered verifier. It authenticates the caller, binds the handoff to the pinned installation, and EXECUTES the
@@ -45,6 +53,8 @@ export type VerifierRecord = {
   reserveMicrousd: number | null; beganAtMs: number | null; usage: VerifierUsage | null; signed: SignedVerdict | null;
 };
 export interface VerifierStore {
+  authorization?(candidateKey: string): Promise<RequestVerifierAuthorization | null>;
+  putAuthorization?(candidateKey: string, authorization: RequestVerifierAuthorization): Promise<boolean>;
   /** Atomically records the handoff unless one exists; returns the stored handoff digest. */
   putHandoff(candidateKey: string, handoffSha256: string): Promise<{ handoffSha256: string }>;
   get(candidateKey: string): Promise<VerifierRecord | null>;
@@ -57,7 +67,9 @@ export type VerifierServiceConfig = {
   /** SHA-256 (hex) of each accepted bearer credential. The credentials themselves are never configured here. */
   credentialSha256: string[];
   /** The one installation binding this verifier serves; handoffs for anything else are refused. */
-  expected: { projectSha256: string; sourceSha256: string; protectedSpecificationSha256: string };
+  expected?: { projectSha256: string; sourceSha256: string; protectedSpecificationSha256: string };
+  /** Opt-in host-owned authenticated lookup. It cannot take expectations or evaluator choices from the handoff. */
+  resolveRequest?: RequestVerifierResolver;
   evaluator: QuiescentEvaluator;
   /** Explicit, signed into every verdict: INDEPENDENT only for separately administered custody; PRIVATE_BETA_LOCAL for an owner-local verifier. */
   assurance: VerdictAssurance;
@@ -101,7 +113,15 @@ export function ed25519Signer(keyId: string, privatePem: string): VerifierServic
 /** Non-durable store for tests and single-process disposable use. Production binds a durable store with the same atomic semantics. */
 export function memoryVerifierStore(): VerifierStore {
   const rows = new Map<string, VerifierRecord>();
+  const authorizations = new Map<string, RequestVerifierAuthorization>();
   return {
+    async authorization(k) { return structuredClone(authorizations.get(k) ?? null); },
+    async putAuthorization(k, a) {
+      const existing = authorizations.get(k);
+      if (existing) return digest(existing) === digest(a);
+      if ([...authorizations.entries()].some(([key, value]) => key !== k && value.permitSha256 === a.permitSha256 && key.split(':')[0] === k.split(':')[0])) return false;
+      authorizations.set(k, structuredClone(a)); return true;
+    },
     async putHandoff(k, h) { if (!rows.has(k)) rows.set(k, { handoffSha256: h, phase: "HANDED_OFF", reserveMicrousd: null, beganAtMs: null, usage: null, signed: null }); return { handoffSha256: rows.get(k)!.handoffSha256 }; },
     async get(k) { const r = rows.get(k); return r ? structuredClone(r) : null; },
     async begin(k, reserve, nowMs) { const r = rows.get(k); if (!r || r.phase !== "HANDED_OFF") return false; Object.assign(r, { phase: "RUNNING", reserveMicrousd: reserve, beganAtMs: nowMs }); return true; },
@@ -117,11 +137,22 @@ export function createVerifierHandler(config: VerifierServiceConfig): (request: 
   if (typeof config.paid !== "boolean" || typeof config.evaluator?.run !== "function") throw new Error("QDEV_VERIFIER_EVALUATOR");
   if (!config.signer.keyId || config.signer.keyId.length > 120) throw new Error("QDEV_VERIFIER_SIGNER");
   if (!(VERDICT_ASSURANCE as readonly unknown[]).includes(config.assurance)) throw new Error("QDEV_VERIFIER_ASSURANCE");
+  if (Boolean(config.expected) === Boolean(config.resolveRequest) || (config.resolveRequest && (!config.store.authorization || !config.store.putAuthorization || !config.artifacts)))
+    throw new Error('QDEV_VERIFIER_REQUEST_BINDING_CONFIG');
   const accepted = config.credentialSha256.map(h => Buffer.from(h, "hex"));
   const now = config.now ?? Date.now;
   const inflight = new Map<string, Promise<VerifierRecord | null>>();
   const orphanAfterMs = config.evaluationDeadlineMs + grace + 5_000;
-  const artifactApi = config.artifacts ? artifactRoutes(config.artifacts, config.expected) : null;
+  const resolve = async (candidate: VerifierCandidate, phase: 'staging' | 'handoff', artifact?: StagedArtifact) => {
+    if (!config.resolveRequest) return { expected: config.expected!, evaluator: config.evaluator, authorization: undefined };
+    const prior = await config.store.authorization!(keyOf(candidate));
+    const resolved = await config.resolveRequest(candidate, phase, prior ?? undefined, artifact);
+    if (prior && digest(prior) !== digest(resolved.authorization)) throw Error('QDEV_VERIFIER_AUTHORIZATION_CHANGED');
+    return { expected: resolved.authorization.expected, evaluator: resolved.evaluator, authorization: resolved.authorization };
+  };
+  const artifactApi = config.artifacts ? artifactRoutes(config.artifacts, config.resolveRequest
+    ? async candidate => { try { return (await resolve(candidate, 'staging')).expected; }
+      catch { throw new ArtifactStagingRefused('QDEV_VERIFIER_REQUEST_AUTHORIZATION', 403); } } : config.expected!) : null;
 
   const authorized = (request: Request) => {
     const value = request.headers.get("authorization") ?? "";
@@ -140,27 +171,27 @@ export function createVerifierHandler(config: VerifierServiceConfig): (request: 
     if (Buffer.byteLength(text) > max) throw new Error("size");
     return JSON.parse(text);
   };
-  const sign = async (candidate: VerifierCandidate, handoff: VerifierHandoffBody, outcome: Verdict["outcome"]): Promise<SignedVerdict> => {
+  const sign = async (candidate: VerifierCandidate, handoff: VerifierHandoffBody, outcome: Verdict["outcome"], authorization?: RequestVerifierAuthorization): Promise<SignedVerdict> => {
     const verdict = verdictSchema.parse({
       schema: "myeve.qualification-verdict/v1", assurance: config.assurance, verifierKeyId: config.signer.keyId,
       projectSha256: handoff.projectSha256, sourceSha256: handoff.sourceSha256, protectedSpecificationSha256: handoff.protectedSpecificationSha256,
       candidateCommit: candidate.commit, candidateTree: candidate.tree, buildArtifactSha256: candidate.buildArtifactSha256,
-      outcome, issuedAt: new Date(now()).toISOString(),
+      outcome, issuedAt: new Date(now()).toISOString(), ...(authorization ? { criteria: authorization.criteria, evaluatorSha256: authorization.evaluatorSha256 } : {}),
     });
     const signature = await config.signer.sign(Buffer.from(canonical(verdict)));
     return { verdict, signatureBase64: Buffer.from(signature).toString("base64") };
   };
-  const handoffFor = (candidate: VerifierCandidate, handoffSha256: string): VerifierHandoffBody => {
-    const e = config.expected;
+  const handoffFor = (candidate: VerifierCandidate, handoffSha256: string, e = config.expected!): VerifierHandoffBody => {
     return { schema: "myeve.qualification-verifier-handoff/v1", projectSha256: e.projectSha256, sourceSha256: e.sourceSha256, protectedSpecificationSha256: e.protectedSpecificationSha256,
       candidateCommit: candidate.commit, candidateTree: candidate.tree, buildArtifactSha256: candidate.buildArtifactSha256, handoffSha256 };
   };
 
   /** Runs the single evaluation. Resolves only after the evaluator settled or the grace period after the deadline expired. */
-  async function evaluateOnce(key: string, candidate: VerifierCandidate, handoff: VerifierHandoffBody, reserve: number, artifact?: StagedArtifact): Promise<VerifierRecord> {
+  async function evaluateOnce(key: string, candidate: VerifierCandidate, handoff: VerifierHandoffBody, reserve: number, artifact?: StagedArtifact,
+    evaluator = config.evaluator, authorization?: RequestVerifierAuthorization): Promise<VerifierRecord> {
     const controller = new AbortController();
     let settled = false, deadlineHit = false;
-    const run: Promise<{ ok: true; result: unknown } | { ok: false; notQuiescent: boolean }> = (async () => config.evaluator.run(
+    const run: Promise<{ ok: true; result: unknown } | { ok: false; notQuiescent: boolean }> = (async () => evaluator.run(
       { handoff: structuredClone(handoff), candidate: { ...candidate }, ...(artifact ? { artifact: structuredClone(artifact) } : {}) }, { signal: controller.signal, budgetMicrousd: reserve }))()
       .then(result => ({ ok: true as const, result }), error => ({ ok: false as const, notQuiescent: error instanceof EvaluatorNotQuiescent }))
       .finally(() => { settled = true; });
@@ -196,7 +227,10 @@ export function createVerifierHandler(config: VerifierServiceConfig): (request: 
     // one with no valid final usage report has unknown spend: both stay unsettled.
     if (!config.paid && quiescent && !observed?.ok) used = 0;
     const usage: VerifierUsage = { settledMicrousd: quiescent ? used : null, quiescent: quiescent && used !== null };
-    const signed = await sign(candidate, handoff, usage.quiescent ? outcome : "NOT_RUN");
+    if (config.resolveRequest && authorization) {
+      try { await resolve(candidate, 'handoff', artifact); } catch { outcome = 'NOT_RUN'; }
+    }
+    const signed = await sign(candidate, handoff, usage.quiescent ? outcome : "NOT_RUN", authorization);
     return config.store.finish(key, usage, signed);
   }
 
@@ -221,14 +255,19 @@ export function createVerifierHandler(config: VerifierServiceConfig): (request: 
       const handoff = parsed.data;
       const { handoffSha256, ...rest } = handoff;
       if (digest(rest) !== handoffSha256) return reject(400, "QDEV_VERIFIER_HANDOFF_DIGEST");
-      const e = config.expected;
+      const candidate = { commit: handoff.candidateCommit, tree: handoff.candidateTree, buildArtifactSha256: handoff.buildArtifactSha256 };
+      let resolved: Awaited<ReturnType<typeof resolve>>;
+      try { resolved = await resolve(candidate, 'handoff', config.resolveRequest && config.artifacts ? await config.artifacts.open(candidate) : undefined); }
+      catch { return json(403, { state: 'REFUSED', error: 'QDEV_VERIFIER_REQUEST_AUTHORIZATION' }); }
+      const e = resolved.expected;
       if (handoff.projectSha256 !== e.projectSha256 || handoff.sourceSha256 !== e.sourceSha256 || handoff.protectedSpecificationSha256 !== e.protectedSpecificationSha256)
-        return reject(403, "QDEV_VERIFIER_FOREIGN_BINDING");
+        return config.resolveRequest ? json(403, { state: 'REFUSED', error: 'QDEV_VERIFIER_FOREIGN_BINDING' }) : reject(403, "QDEV_VERIFIER_FOREIGN_BINDING");
       const key = keyOf({ commit: handoff.candidateCommit, tree: handoff.candidateTree, buildArtifactSha256: handoff.buildArtifactSha256 });
       // The exact bytes must already be staged: nothing is registered, and so nothing can be evaluated, for bytes this host does not hold.
       if (config.artifacts && !(await config.artifacts.has({ commit: handoff.candidateCommit, tree: handoff.candidateTree, buildArtifactSha256: handoff.buildArtifactSha256 }))) return reject(409, "QDEV_ARTIFACT_NOT_STAGED");
       const stored = await config.store.putHandoff(key, handoffSha256);
       if (stored.handoffSha256 !== handoffSha256) return reject(409, "QDEV_VERIFIER_HANDOFF_CONFLICT");
+      if (resolved.authorization && !await config.store.putAuthorization!(key, resolved.authorization)) return json(409, { state: 'REFUSED', error: 'QDEV_VERIFIER_AUTHORIZATION_CONFLICT' });
       return json(200, { accepted: true, handoffSha256 });
     }
 
@@ -256,8 +295,14 @@ export function createVerifierHandler(config: VerifierServiceConfig): (request: 
           if (record.phase !== "HANDED_OFF") return null;
           // Re-verify every staged byte BEFORE the durable begin: a tampered or missing artifact never starts (or charges) an evaluation.
           const artifact = config.artifacts ? await config.artifacts.open(candidate) : undefined;
+          let resolved: Awaited<ReturnType<typeof resolve>>;
+          try { resolved = await resolve(candidate, 'handoff', artifact); } catch { return null; }
+          if (config.resolveRequest && !await config.store.authorization!(key)) return null;
+          const handoff = handoffFor(candidate, record.handoffSha256, resolved.expected);
+          const { handoffSha256, ...body } = handoff;
+          if (digest(body) !== handoffSha256) return null;
           if (!(await config.store.begin(key, reserveMicrousd, now()))) return null;
-          return evaluateOnce(key, candidate, handoffFor(candidate, record.handoffSha256), reserveMicrousd, artifact);
+          return evaluateOnce(key, candidate, handoff, reserveMicrousd, artifact, resolved.evaluator, resolved.authorization);
         })().finally(() => inflight.delete(key));
         inflight.set(key, run);
       }

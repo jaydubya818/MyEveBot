@@ -1,6 +1,22 @@
 import type { ExecutionDatabase } from "../execution-types.ts";
 import { verdictSchema, type SignedVerdict } from "./verdict.ts";
-import type { VerifierRecord, VerifierStore, VerifierUsage } from "./verifier-service.ts";
+import { digest } from '../engineering/contract.ts';
+import type { RequestVerifierAuthorization, VerifierRecord, VerifierStore, VerifierUsage } from "./verifier-service.ts";
+
+/** Additive verifier-custody migration. Operator applies after snapshot; never a runtime bootstrap or app-database migration. */
+export const REQUEST_VERIFIER_SCHEMA = `
+CREATE TABLE qdev_verifier_authorization (
+ candidate_key text NOT NULL UNIQUE REFERENCES qdev_verifier_candidate(candidate_key),
+ permit_sha256 text NOT NULL CHECK(permit_sha256 ~ '^[a-f0-9]{64}$'),
+ candidate_commit text NOT NULL CHECK(candidate_commit ~ '^[a-f0-9]{40}$'),
+ document jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(permit_sha256,candidate_commit)
+);
+CREATE FUNCTION qdev_verifier_authorization_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'QDEV_VERIFIER_AUTHORIZATION_IMMUTABLE'; END $$;
+CREATE TRIGGER qdev_verifier_authorization_immutable BEFORE UPDATE OR DELETE ON qdev_verifier_authorization
+ FOR EACH ROW EXECUTE FUNCTION qdev_verifier_authorization_immutable();
+REVOKE ALL ON qdev_verifier_authorization FROM PUBLIC;`;
 
 /**
  * Durable production store for the verifier service, over the verifier's OWN PostgreSQL database (never the qdev ledger or journal).
@@ -40,6 +56,17 @@ const num = (v: string | number | null) => v === null ? null : Number(v);
 
 export class PostgresVerifierStore implements VerifierStore {
   constructor(private readonly db: ExecutionDatabase) {}
+
+  async authorization(key: string): Promise<RequestVerifierAuthorization | null> {
+    const [row] = await this.db.query('SELECT document FROM qdev_verifier_authorization WHERE candidate_key=$1', [key]);
+    return row ? row.document as RequestVerifierAuthorization : null;
+  }
+  async putAuthorization(key: string, authorization: RequestVerifierAuthorization): Promise<boolean> {
+    await this.db.query(`INSERT INTO qdev_verifier_authorization(candidate_key,permit_sha256,candidate_commit,document)
+      VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [key, authorization.permitSha256, key.split(':')[0], authorization]);
+    const found = await this.authorization(key);
+    return found !== null && digest(found) === digest(authorization);
+  }
 
   private static record(r: Row): VerifierRecord {
     const phase = r.phase as VerifierRecord["phase"];

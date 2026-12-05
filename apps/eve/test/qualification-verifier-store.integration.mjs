@@ -4,13 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomBytes} from 'node:crypto';
 import {Client} from 'pg';
-import {PostgresVerifierStore,VERIFIER_SCHEMA} from '../lib/qualification/verifier-store-pg.ts';
+import {PostgresVerifierStore,VERIFIER_SCHEMA,REQUEST_VERIFIER_SCHEMA} from '../lib/qualification/verifier-store-pg.ts';
 import {createVerifierHandler,ed25519Signer} from '../lib/qualification/verifier-service.ts';
 import {HttpVerifierPort} from '../lib/qualification/verifier-port.ts';
 import {verifyVerdict} from '../lib/qualification/verdict.ts';
 import {buildVerifierHandoff} from '../lib/qualification/verifier-handoff.ts';
 import {qualificationBinding,QDEV_BASELINE} from '../lib/external-alpha/qualification-accounting.ts';
 import {syntheticFactory,h} from './qualification-synthetic.mjs';
+import {requestFixture} from './verifier-request-fixture.mjs';
+import {authenticateRequestBinding} from '../lib/qualification/verifier-request-binding.ts';
+import {ArtifactStagingStore} from '../lib/qualification/artifact-staging.ts';
 
 const connection=process.env.MYEVE_ISOLATED_COHORT_TEST_DATABASE;
 assert(connection,'Dedicated localhost PostgreSQL fixture URL required; never use DATABASE_URL');
@@ -99,4 +102,37 @@ test('the real service and port on the durable store: charged submit, pure verdi
   assert.equal((await b.submit(handoff,650_000)).known,true);
   assert.deepEqual(await b.fetchVerdict(c3),v);
   assert.equal(runs,1,'the durable begin and FINAL record stop any second evaluation');
+});
+
+test('request authorization and verdict survive a new connection/handler; permit+commit replay cannot create another candidate or rewrite history', async () => {
+  await first.raw.query(REQUEST_VERIFIER_SCHEMA);
+  const f = await requestFixture(), pair = generateKeyPairSync('ed25519'), credential = 'request-store-fixture-credential-1234';
+  let runs = 0;
+  try {
+    const make = async () => {
+      const conn = await open(), handler = createVerifierHandler({ credentialSha256: [createHash('sha256').update(credential).digest('hex')],
+        assurance: 'PRIVATE_BETA_LOCAL', paid: false, evaluationDeadlineMs: 1000, now: () => f.now,
+        artifacts: new ArtifactStagingStore({ root: f.artifact.dir + '/staging' }), store: new PostgresVerifierStore(conn.db),
+        signer: ed25519Signer('fixture-verifier', pair.privateKey.export({type:'pkcs8',format:'pem'}).toString()),
+        evaluator: { run: async () => { throw Error('unselected'); } },
+        resolveRequest: async (candidate, phase, prior, artifact) => {
+          const authorized = await authenticateRequestBinding(f.pins, f.evidence, candidate, phase, artifact, f.now);
+          return { authorization: {...authorized,criteria:'GENERIC',evaluatorId:'static-browser-v1',evaluatorSha256:h('a'),registrySha256:h('b')},
+            evaluator: { run: async () => { runs++; return {outcome:'PASS',usedMicrousd:0}; } } };
+        } });
+      return { store: new PostgresVerifierStore(conn.db), port: new HttpVerifierPort({enabled:true,origin:'https://verifier.example',credential:()=>credential,
+        staging:()=>f.source,fetch:async(url,init)=>handler(new Request(url,init))}) };
+    };
+    const handoff = buildVerifierHandoff({project:f.derived.project,binding:f.derived.binding,candidate:f.candidate});
+    const a = await make(); assert.equal((await a.port.submit(handoff,650000)).known,true);
+    const verdict = await a.port.fetchVerdict(f.candidate), authorization = await a.store.authorization(key(f.candidate));
+    const b = await make(); assert.equal((await b.port.submit(handoff,650000)).known,true);
+    assert.deepEqual(await b.port.fetchVerdict(f.candidate),verdict); assert.deepEqual(await b.store.authorization(key(f.candidate)),authorization); assert.equal(runs,1);
+    assert.equal(await b.store.putAuthorization(key(f.candidate),{...authorization,requestSha256:h('c')}),false);
+    for(const sql of ['UPDATE qdev_verifier_authorization SET document=\'{}\' WHERE candidate_key=$1','DELETE FROM qdev_verifier_authorization WHERE candidate_key=$1'])
+      await assert.rejects(first.raw.query(sql,[key(f.candidate)]),/QDEV_VERIFIER_AUTHORIZATION_IMMUTABLE/);
+    const other = {...f.candidate,buildArtifactSha256:h('e')}; await b.store.putHandoff(key(other),h('f'));
+    assert.equal(await b.store.putAuthorization(key(other),authorization),false,'one permit+commit cannot authorize different artifact bytes');
+    assert.equal((await first.raw.query('SELECT count(*) FROM qdev_verifier_authorization')).rows[0].count,'1');
+  } finally { await f.cleanup(); }
 });

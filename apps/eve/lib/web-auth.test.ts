@@ -7,6 +7,9 @@ import {
   webPrincipal,
   requireSameOrigin,
   WEB_SESSION_COOKIE,
+  renewedWebSessionToken,
+  WEB_SESSION_RENEW_AFTER_SECONDS,
+  WEB_SESSION_MAX_AGE_SECONDS,
 } from "./web-auth";
 
 const env = {
@@ -38,6 +41,20 @@ describe("web owner authentication", () => {
     const token = createWebSessionToken(env, now);
 
     expect(verifyWebSessionToken(`${token}modified`, env, now)).toBeNull();
+  });
+  it("renews an aged verified session with the same owner and credential version", () => {
+    const issued=Date.UTC(2026,11,1),now=issued+(WEB_SESSION_RENEW_AFTER_SECONDS+1)*1000;
+    const token=createWebSessionToken(env,issued,env.MYEVE_OWNER_ID,7),renewed=renewedWebSessionToken(token,env,now);
+    expect(renewed).not.toBeNull();expect(renewed).not.toBe(token);expect(verifyWebSessionToken(renewed,env,now)).toEqual({id:env.MYEVE_OWNER_ID});
+    const payload=JSON.parse(Buffer.from(renewed!.split('.')[0],'base64url').toString());
+    expect(payload.credentialVersion).toBe(7);expect(payload.iat).toBe(now/1000);expect(payload.exp-payload.iat).toBe(WEB_SESSION_MAX_AGE_SECONDS);
+  });
+  it("does not renew a fresh, expired, altered or foreign-owner session", () => {
+    const issued=Date.UTC(2026,11,1),token=createWebSessionToken(env,issued);
+    expect(renewedWebSessionToken(token,env,issued+1000)).toBeNull();
+    expect(renewedWebSessionToken(token,env,issued+WEB_SESSION_MAX_AGE_SECONDS*1000)).toBeNull();
+    expect(renewedWebSessionToken(token+'altered',env,issued+86401_000)).toBeNull();
+    expect(renewedWebSessionToken(token,{...env,MYEVE_OWNER_ID:'another-owner'},issued+86401_000)).toBeNull();
   });
 });
 

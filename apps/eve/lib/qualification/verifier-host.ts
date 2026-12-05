@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
@@ -7,6 +7,14 @@ import { ARTIFACT_COMMIT_BODY_LIMIT, ARTIFACT_FILE_BODY_LIMIT, ARTIFACT_PATHS, A
 import { dockerRemoveCleanup, processEvaluator } from "./verifier-runner.ts";
 import { createVerifierHandler, ed25519Signer, EvaluatorNotQuiescent, type QuiescentEvaluator } from "./verifier-service.ts";
 import { PostgresVerifierStore, VERIFIER_SCHEMA } from "./verifier-store-pg.ts";
+import { authenticateRequestBinding, type RequestVerifierPins } from './verifier-request-binding.ts';
+import { readRequestVerifierEvidence } from './verifier-request-reader.ts';
+import { protectedEvaluatorRegistry } from './protected-evaluator-registry.ts';
+import { digest } from '../engineering/contract.ts';
+import { ownerEnrollmentSchema } from '../missioncontrol/execution-permit.ts';
+import { ownerLocalBundleSchema } from './host-source.ts';
+import { hostedProfileSchema } from './hosted-profile.ts';
+import { runtimeSchema } from '../engineering/runtime.ts';
 import { listenVerifierLoopback } from "./verifier-transport.ts";
 import { VERDICT_ASSURANCE } from "./journey-profile.ts";
 
@@ -26,7 +34,7 @@ import { VERDICT_ASSURANCE } from "./journey-profile.ts";
 const hex = (n: number) => z.string().regex(new RegExp("^[a-f0-9]{" + n + "}$"));
 const envName = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
 const absolute = z.string().min(2).max(1024).refine(value => isAbsolute(value) && !value.includes("\0") && !value.split("/").includes(".."), "absolute path without traversal");
-export const verifierHostProfileSchema = z.object({
+const fixedVerifierHostProfileSchema = z.object({
   version: z.literal(1),
   notAfter: z.string().datetime(),
   /**
@@ -50,6 +58,15 @@ export const verifierHostProfileSchema = z.object({
     containerName: z.string().regex(/^[a-z0-9][a-z0-9_.-]{5,63}$/).optional(),
   }).strict(),
 }).strict().refine(p => (p.assurance === "INDEPENDENT") === (p.independentCustody !== undefined), { message: "INDEPENDENT assurance requires (only) a named independent custody attestation" });
+const commandSchema = z.object({ command: absolute, sha256: hex(64), args: z.array(z.string().max(512)).max(32), cwd: absolute.optional(),
+  envNames: z.array(envName).max(16), files: z.array(z.object({ path: absolute, sha256: hex(64) }).strict()).max(20).optional() }).strict();
+const requestVerifierHostProfileSchema = z.object({ ...fixedVerifierHostProfileSchema.shape,
+  version: z.literal(2), expected: z.never().optional(), assurance: z.literal('PRIVATE_BETA_LOCAL'), independentCustody: z.never().optional(),
+  requestBinding: z.object({ pinsFile: absolute, pinsSha256: hex(64), databaseUrlEnv: envName, registryFile: absolute, registrySha256: hex(64),
+    commands: z.record(z.string(), commandSchema) }).strict(),
+}).strict().refine(p => p.evaluator.paid === false && p.requestBinding.databaseUrlEnv !== p.databaseUrlEnv,
+  'Request-aware evidence uses protected unpaid evaluators and separate app/verifier database credentials');
+export const verifierHostProfileSchema = z.union([fixedVerifierHostProfileSchema, requestVerifierHostProfileSchema]);
 export type VerifierHostProfile = z.infer<typeof verifierHostProfileSchema>;
 
 export class VerifierHostRefused extends Error { constructor(readonly code: string) { super(code); } }
@@ -107,6 +124,24 @@ export async function startVerifierHost(deps: VerifierHostDeps): Promise<Verifie
     if (triggers.length !== 1 || !guard || guard.tgname !== "qdev_verifier_guard" || !["O", "A"].includes(String(guard.tgenabled)) || Number(guard.tgtype) !== 27
       || guard.function_schema !== "public" || guard.function_name !== "qdev_verifier_guard" || String(guard.function_body).trim() !== GUARD_BODY) throw new Error("schema");
   } catch { throw new VerifierHostRefused("QDEV_VERIFIER_HOST_SCHEMA"); }
+  if (profile.version === 2) {
+    try {
+      const guards = await database.query(`SELECT t.tgname,t.tgtype,t.tgenabled,p.prosrc,p.proname,pn.nspname AS function_schema FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace pn ON pn.oid=p.pronamespace
+        WHERE n.nspname='public' AND c.relname='qdev_verifier_authorization' AND c.relkind='r' AND NOT t.tgisinternal`);
+      const guard = guards[0];
+      if (guards.length !== 1 || !guard || guard.tgname !== 'qdev_verifier_authorization_immutable' || guard.function_schema !== 'public' ||
+        guard.proname !== 'qdev_verifier_authorization_immutable' || Number(guard.tgtype) !== 27 || !['O','A'].includes(String(guard.tgenabled)) ||
+        String(guard.prosrc).trim() !== "BEGIN RAISE EXCEPTION 'QDEV_VERIFIER_AUTHORIZATION_IMMUTABLE'; END") throw Error('guard');
+      const constraints = await database.query(`SELECT c.contype,array_agg(a.attname::text ORDER BY k.n) columns FROM pg_constraint c
+        JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+        CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY k(attnum,n) JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum
+        WHERE n.nspname='public' AND t.relname='qdev_verifier_authorization' AND c.contype IN ('p','u') GROUP BY c.oid,c.contype`);
+      if (!constraints.some(c => c.contype === 'p' && JSON.stringify(c.columns) === '["permit_sha256","candidate_commit"]') ||
+        !constraints.some(c => c.contype === 'u' && JSON.stringify(c.columns) === '["candidate_key"]')) throw Error('uniqueness');
+      await database.query('SELECT candidate_key,permit_sha256,candidate_commit,document FROM qdev_verifier_authorization LIMIT 0');
+    } catch { throw new VerifierHostRefused('QDEV_VERIFIER_REQUEST_SCHEMA'); }
+  }
 
   const base = deps.evaluator ?? processEvaluator({
     command: profile.evaluator.command, args: profile.evaluator.args, cwd: profile.evaluator.cwd,
@@ -116,15 +151,58 @@ export async function startVerifierHost(deps: VerifierHostDeps): Promise<Verifie
   // Track every started evaluation so shutdown can prove it ceased (or report that it could not be proven).
   const runs = new Set<Promise<void>>();
   let unproven = false;
-  const evaluator: QuiescentEvaluator = { run(input, context) {
-    const started = base.run(input, context);
+  const track = (target: QuiescentEvaluator): QuiescentEvaluator => ({ run(input, context) {
+    const started = target.run(input, context);
     const watch: Promise<void> = started.then(() => undefined, error => { if (error instanceof EvaluatorNotQuiescent) unproven = true; }).finally(() => runs.delete(watch));
     runs.add(watch);
     return started;
-  } };
+  } });
+  const evaluator = track(base);
+  let resolveRequest: Parameters<typeof createVerifierHandler>[0]['resolveRequest'];
+  if (profile.version === 2) {
+    const config = profile.requestBinding;
+    let pins: RequestVerifierPins;
+    try {
+      const meta = lstatSync(config.pinsFile), bytes = readFileSync(config.pinsFile);
+      if (!meta.isFile() || (meta.mode & 0o077) !== 0 || createHash('sha256').update(bytes).digest('hex') !== config.pinsSha256) throw Error('pin');
+      const rawPins = JSON.parse(bytes.toString('utf8'));
+      pins = { enrollment: ownerEnrollmentSchema.parse(rawPins.enrollment), bundle: ownerLocalBundleSchema.parse(rawPins.bundle),
+        engineering: runtimeSchema.parse(rawPins.engineering), hosted: hostedProfileSchema.parse(rawPins.hosted), resultKeys: rawPins.resultKeys };
+      if (!Array.isArray(pins.resultKeys) || !pins.resultKeys.length ||
+        (pins.hosted.role === 'TESTER' && !/^tester-[12]$/.test(pins.hosted.installationId)) || Date.parse(profile.notAfter) > pins.enrollment.expiresAt ||
+        Date.parse(profile.notAfter) > Date.parse(pins.bundle.notAfter)) throw Error('window');
+      const publicBytes = (key: string) => createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('hex');
+      const signingPublic = publicBytes(pem), signingKeys = pins.hosted.verifier.keys.filter(k => k.keyId === profile.signer.keyId);
+      if (signingKeys.length !== 1 || publicBytes(signingKeys[0].publicKeyPem) !== signingPublic || signingKeys[0].revokedAt ||
+        Date.parse(signingKeys[0].activeFrom) > now() || Date.parse(signingKeys[0].notAfter) < notAfter ||
+        pins.hosted.verifier.producerKeyIds.includes(profile.signer.keyId) || pins.hosted.verifier.producerPublicKeysPem.some(k => publicBytes(k) === signingPublic)) throw Error('signer');
+    } catch { throw new VerifierHostRefused('QDEV_VERIFIER_REQUEST_PINS'); }
+    const commands = Object.fromEntries(Object.entries(config.commands).map(([id, c]) => [id, { ...c,
+      env: Object.fromEntries(c.envNames.flatMap(name => env[name] === undefined ? [] : [[name, env[name]!]])) }]));
+    const registry = protectedEvaluatorRegistry({ file: config.registryFile, sha256: config.registrySha256, commands });
+    const appUrl = env[config.databaseUrlEnv];
+    try {
+      const identity = (value: string) => { const u = new URL(value); return `${u.hostname.replace(/-pooler(?=\.[^.]+\.aws\.neon\.tech$)/, '')}:${u.port || 5432}${u.pathname}`; };
+      if (!appUrl || !/^postgres(?:ql)?:$/.test(new URL(appUrl).protocol) || identity(appUrl) === identity(url.href)) throw Error('database');
+    } catch { throw new VerifierHostRefused('QDEV_VERIFIER_REQUEST_DATABASE'); }
+    resolveRequest = async (candidate, phase, prior, artifact) => {
+      const { default: pg } = await import('pg');
+      const client = new pg.Client({ connectionString: appUrl, connectionTimeoutMillis: 10000, statement_timeout: 15000 });
+      await client.connect();
+      try {
+        await client.query('BEGIN READ ONLY');
+        const evidence = await readRequestVerifierEvidence({ query: async (sql, params) => (await client.query(sql, params)).rows }, pins, candidate, prior?.permitSha256);
+        const authenticated = await authenticateRequestBinding(pins, evidence, candidate, phase, artifact, now());
+        const selected = registry.select(authenticated.requestSha256, authenticated.expected.protectedSpecificationSha256);
+        const authorization = { ...authenticated, criteria: selected.criteria, evaluatorId: selected.id, registrySha256: registry.digest,
+          evaluatorSha256: digest({ registry: registry.digest, id: selected.id, specification: selected.specificationSha256, command: config.commands[selected.id] }) };
+        return { authorization, evaluator: track(selected.evaluator) };
+      } finally { await client.query('ROLLBACK').catch(() => {}); await client.end(); }
+    };
+  }
   const shutdown = new AbortController();
   const handler = createVerifierHandler({
-    credentialSha256: profile.credentialSha256, expected: profile.expected, evaluator, assurance: profile.assurance, paid: profile.evaluator.paid, signer,
+    credentialSha256: profile.credentialSha256, ...(resolveRequest ? { resolveRequest } : { expected: profile.expected }), evaluator, assurance: profile.assurance, paid: profile.evaluator.paid, signer,
     store: new PostgresVerifierStore(database), artifacts, evaluationDeadlineMs: profile.evaluator.deadlineMs, quiescenceGraceMs: profile.evaluator.graceMs, now, shutdown: shutdown.signal,
   });
   // The profile's expiry applies to every request, not only the start.

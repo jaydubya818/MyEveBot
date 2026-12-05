@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { canonical } from '../src/contracts.ts';
 import { StaticArtifactCandidate } from '../src/static-artifact.ts';
-import { verifyStaticBuildClaim, STATIC_BUILD_CLAIM_DOMAIN, STATIC_BUILD_CLAIM_MAX_BYTES } from '../src/static-build-claim.ts';
+import { MAC_BUILD_WINDOW_MS, verifyStaticBuildClaim, STATIC_BUILD_CLAIM_DOMAIN, STATIC_BUILD_CLAIM_MAX_BYTES } from '../src/static-build-claim.ts';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const now = Date.parse('2026-10-29T12:00:00.000Z');
@@ -55,6 +55,14 @@ test('historical signature inspection cannot renew a deadline, key or Work autho
   assert.equal(first.claimDigest, later.claimDigest); assert.equal(later.binding.deadline, f.binding.deadline);
   assert.equal(later.releaseQualified, false); assert.equal(later.installed, false);
   deny(() => f.read(f.encode(), f.candidate, f.binding, { ...f.issuer, revoked: true }, now + 3600000));
+});
+
+test('honest unpaid packaging may finish after the execution deadline but never beyond its fixed build cap', async()=>{
+  const f=await fixture(),issuer={...f.issuer,notAfter:iso(3600000)},builtAt=iso(150000),payload={...f.payload,builtAt};
+  const out=f.read(f.encode(payload),f.candidate,f.binding,issuer,now+150000);
+  assert.equal(out.builtAt,builtAt);assert.equal(out.binding.deadline,f.binding.deadline);assert.equal(out.releaseQualified,false);
+  const tooLate={...payload,builtAt:iso(60000+MAC_BUILD_WINDOW_MS+1)};
+  deny(()=>f.read(f.encode(tooLate),f.candidate,f.binding,issuer,now+3600000));
 });
 
 test('restart reconstruction revalidates byte retention and preserves the same claim identity', async () => {

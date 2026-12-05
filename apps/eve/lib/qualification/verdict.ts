@@ -18,6 +18,9 @@ const hex = (n: number) => z.string().regex(new RegExp("^[a-f0-9]{" + n + "}$"))
 export const verdictSchema = z.object({
   schema: z.literal("myeve.qualification-verdict/v1"),
   assurance: z.enum(VERDICT_ASSURANCE),
+  /** Request-aware protected checks state their actual coverage; absent on retained legacy verdicts. */
+  criteria: z.enum(['GENERIC', 'REQUEST_SPECIFIC']).optional(),
+  evaluatorSha256: hex(64).optional(),
   verifierKeyId: z.string().min(1).max(120),
   projectSha256: hex(64), sourceSha256: hex(64),
   protectedSpecificationSha256: hex(64),
@@ -25,7 +28,7 @@ export const verdictSchema = z.object({
   buildArtifactSha256: hex(64),
   outcome: z.enum(["PASS", "FAIL", "NOT_RUN"]),
   issuedAt: z.string().datetime(),
-}).strict();
+}).strict().refine(v => Boolean(v.criteria) === Boolean(v.evaluatorSha256), 'Coverage and evaluator pin must appear together');
 export type Verdict = z.infer<typeof verdictSchema>;
 export type SignedVerdict = { verdict: Verdict; signatureBase64: string };
 export type VerifierKey = { keyId: string; publicKeyPem: string; activeFrom: string; notAfter: string; revokedAt?: string };
