@@ -64,6 +64,22 @@ export async function databaseIsolation({ runtimeUrlFile, identity, runtimeRole,
   return true;
 }
 
+export async function peerDatabaseTargets(manifest, registry, resource, appTargets, kindTargets = []) {
+  const peers = registry.filter(entry => entry.installationId !== manifest.installationId);
+  const peerApps = peers.map(entry => entry.resources?.appDatabase);
+  requireThat(peers.length >= 2 && new Set(peers.map(entry => entry.installationId)).size === peers.length &&
+    peerApps.every(identity => typeof identity === 'string' && identity.length > 0) && new Set(peerApps).size === peers.length,
+    'PEER_APP_DATABASE_BOUNDARIES_REQUIRED');
+
+  // An existing chat-only or owner peer may not have the specialized database. Its app boundary still counts.
+  const expected = new Set([...peerApps, ...peers.map(entry => entry.resources[resource]).filter(identity => identity != null)]);
+  const files = [...new Set([...appTargets, ...kindTargets])];
+  const observed = new Set(await Promise.all(files.map(async file => databaseIdentity(await secretFile(file)))));
+  requireThat(expected.size === observed.size && [...expected].every(identity => observed.has(identity)),
+    'ALL_OTHER_INSTALLATION_BOUNDARIES_REQUIRED_' + resource);
+  return files;
+}
+
 /** Compose versioned installation hooks with canonical database/configuration operations. No second Work engine. */
 export async function createAdapters(config) {
   requireThat(!config.ownerHooksModule, 'VERSIONED_INSTALLATION_HOOKS_REQUIRED');
@@ -88,10 +104,9 @@ export async function createAdapters(config) {
         requireThat(boundary?.identity === manifest.resources[resource], 'ISOLATION_BOUNDARY_REQUIRED_' + kind);
         const runtimeFile = config.environment.files[{ app: 'appRuntimeUrl', accounting: 'accountingRuntimeUrl', journal: 'journalRuntimeUrl', witness: 'witnessRuntimeUrl' }[kind]];
         requireThat(await secretFile(boundary.runtimeUrlFile) === await secretFile(runtimeFile) && (kind !== 'app' || boundary.runtimeRole === manifest.resources.runtimeRole), 'DEPLOYED_RUNTIME_CREDENTIAL_BINDING_REQUIRED_' + kind);
-        const expected = config.registry.filter(r => r.installationId !== manifest.installationId).map(r => r.resources[resource]);
-        const observed = await Promise.all((boundary.otherDatabaseUrlFiles ?? []).map(async path => databaseIdentity(await secretFile(path))));
-        requireThat(expected.length >= 2 && expected.every(identity => observed.includes(identity)), 'ALL_OTHER_INSTALLATION_BOUNDARIES_REQUIRED_' + kind);
-        await databaseIsolation({ ...boundary, kind });
+        const otherDatabaseUrlFiles = await peerDatabaseTargets(manifest, config.registry, resource,
+          config.isolation.otherDatabaseUrlFiles ?? [], boundary.otherDatabaseUrlFiles);
+        await databaseIsolation({ ...boundary, kind, otherDatabaseUrlFiles });
       }
       return true;
     },

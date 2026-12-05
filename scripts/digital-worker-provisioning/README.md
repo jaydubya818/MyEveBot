@@ -30,7 +30,7 @@ The owner creates one 0600 configuration file under `~/.myeve-private-beta/insta
 | Field | Meaning |
 | --- | --- |
 | `manifest` | Version 1; existing installation/owner/project IDs, HTTPS origin, role OWNER/TESTER, exact source SHA, existing approval reference, integration owner, compatible rollback deployment, approved limits, `ports`, `resources`, and the three flags `preserveHistory`, `noNewSpending`, `noAuthorityExpansion` set true |
-| `registry` | Private authoritative bindings for owner and both testers, including all resource IDs, approved limits and ports; copied names alone are not isolation evidence |
+| `registry` | Private authoritative bindings for owner and both testers. Record existing resources and omit specialized stores that have never been provisioned on a peer. Each peer needs its real app database identity |
 | `adapterModule` | Absolute path to this checkout's `operator.mjs` |
 | `existingEnvironmentFile` | Existing installation's private exported environment; original owner/project identity is read from it |
 | `stateDirectory`, `sharedLockDirectory` | Private 0700 directories; **the existing rollout/renewal entry point must use this same lock** |
@@ -39,7 +39,7 @@ The owner creates one 0600 configuration file under `~/.myeve-private-beta/insta
 | `database` | Existing app operator `urlFile` and canonical physical `identity` |
 | `accounting` | Existing accounting `urlFile`, physical `identity`, `credentialFile`, accounting UUID and existing authorized `validUntil`; `sourceSha256` is derived from the bundle, with optional equality assertion |
 | `environment` | Private `stagePath` and semantic credential/artifact `files` described below |
-| `isolation` | App `runtimeUrlFile`, `identity`, `runtimeRole`, and `otherDatabaseUrlFiles`; nested `accounting`, `journal`, `witness` use the same shape. Qualification requires credential denial against both other installations for every database kind, protected-table denial and no administrator role. Journal permits append/read, denies mutation. The OWNER profile does not claim witness custody |
+| `isolation` | App `runtimeUrlFile`, `identity`, `runtimeRole`, and `otherDatabaseUrlFiles`; nested `accounting`, `journal`, `witness` use the same shape. Every deployed runtime credential must be denied by both peer app databases. Each credential must also be denied by any existing peer database of its own kind, using the nested target files. Qualification requires protected-table denial and no administrator role. Journal permits append/read and denies mutation. The OWNER profile does not claim witness custody |
 | `ledger` | Existing accounting runtime/admin URL files, physical identity and existing credential file; two canonical derived requests come from the owner hook |
 | `generation` | Fixed operation/enrollment revision, approved public enrollment/Relay metadata, source repository baseline, existing key-file paths, Factory public facts, price card and reviewed spend qualification; see `hooks/generation.mjs` |
 | `relay` | Existing isolated DB identity/URL file, source repository/SHA, issuer, audit/session/encryption/permit/workload/bootstrap credential file paths, per-installation state and enrollment paths, the two already authorized destinations and authority expiry |
