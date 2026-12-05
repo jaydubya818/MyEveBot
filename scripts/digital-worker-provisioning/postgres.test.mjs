@@ -11,6 +11,8 @@ import { qdevAccountingOwnerId } from '../../apps/eve/lib/qualification/qdev-own
 import { databaseIsolation } from './operator.mjs';
 import { capabilityHook } from './hooks/capability.mjs';
 import { capabilityRegistry } from '../../packages/capability-control/src/index.ts';
+import { reconcileAppEnrollment } from './hooks/missioncontrol.mjs';
+import { splitSqlStatements } from '../../apps/eve/scripts/migration-sql.ts';
 
 const url = process.env.MYEVE_PROVISION_TEST_DATABASE;
 assert(url, 'Set MYEVE_PROVISION_TEST_DATABASE to a dedicated disposable localhost /postgres database');
@@ -58,6 +60,22 @@ try {
     const conflicting = accountingAdapter({ urlFile: acctFile, identity: databaseIdentity(dburl(names[3])), credentialFile: credFile,
       accountingOwnerId: ids[0], sourceSha256: hash('changed source'), validUntil: '2099-01-01T00:00:00Z' });
     await assert.rejects(conflicting.inspect(context), /ACCOUNTING_REGISTRATION_CONFLICT/);
+  });
+  await test('MC enrollment retries are readbacks; canonical revision guards and retained history remain intact', async () => {
+    const canonical=splitSqlStatements(await readFile(new URL('../../apps/eve/migrations/0094_missioncontrol_permit_bindings.sql',import.meta.url),'utf8'));
+    for(const pattern of [/^CREATE TABLE missioncontrol_owner_enrollments\b/,/^CREATE FUNCTION missioncontrol_binding_guard\b/,/^CREATE TRIGGER missioncontrol_enrollment_guard\b/]) {
+      const statement=canonical.find(sql=>pattern.test(sql.trim().replace(/^--[^\n]*\n/gm,'')));assert(statement,'canonical statement required');await a.query(statement);
+    }
+    const m={ownerId:'fixture-mc-owner',installationId:'tester-1'}, first={schema:'mc-owner-enrollment/v1',ownerId:m.ownerId,installationId:m.installationId,revision:1,
+      ownerSubject:'fixture-subject',clerkIssuer:'https://clerk.example.test',missionControlOwnerId:'fixture-operator'};
+    const history=async()=>({chat:(await a.query('SELECT * FROM chat_threads ORDER BY id')).rows,exposure:(await a.query('SELECT * FROM work_receipts ORDER BY id')).rows});
+    const before=await history();await reconcileAppEnrollment(a,m,first);await reconcileAppEnrollment(a,m,first);
+    const next={...first,revision:2,ownerFactoryAdapter:{factoryId:'this-installation'}};
+    await reconcileAppEnrollment(a,m,next,hash(first));await reconcileAppEnrollment(a,m,next,hash(first));
+    await assert.rejects(reconcileAppEnrollment(a,m,{...next,revision:4},hash(next)),/MC_ENROLLMENT_NEXT_REVISION_REQUIRED/);
+    await assert.rejects(reconcileAppEnrollment(a,m,{...next,revision:3},hash('foreign')),/MC_APP_ENROLLMENT_CONFLICT/);
+    await assert.rejects(a.query('UPDATE missioncontrol_owner_enrollments SET revision=revision WHERE owner_id=$1',[m.ownerId]),/MISSIONCONTROL_BINDING_IMMUTABLE/);
+    assert.deepEqual((await a.query('SELECT document FROM missioncontrol_owner_enrollments')).rows[0].document,next);assert.deepEqual(await history(),before);
   });
   await test('two cohorts open through runtime credentials with zero exposure and no operator step between them', async () => {
     const requests = ['one', 'two'].map(label => ({ charter: { id: randomUUID(), journeyCeilingMicrousd: 5200000, maxWorks: 4 },

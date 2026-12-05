@@ -2,6 +2,20 @@ import { hash, requireThat } from './workflow.mjs';
 import { databaseIdentity, secretFile } from './postgres.mjs';
 import { privateJson } from './store.mjs';
 
+/** Existing hosted OWNER and TESTER routes both bind the same installation-scoped Factory metadata.
+ * This is not an execution grant: canonical permit/capability/admission and Alpha exclusion still apply. */
+export async function assertFactoryEnrollmentBinding(enrollment, runtime, profile) {
+  const { readHostedFactoryRuntime } = await import('../../apps/eve/lib/engineering/factory-routing.ts');
+  const { factoryExecutionConfigurationHash } = await import('../../apps/eve/lib/engineering/factory-configuration-hash.ts');
+  const { digest } = await import('../../apps/eve/lib/engineering/contract.ts');
+  const parsed = readHostedFactoryRuntime(JSON.stringify(runtime), profile), c = parsed.connection;
+  const expected = { factoryId: c.factoryId, sourceDigest: c.sourceDigest, configurationDigest: c.configurationDigest,
+    configurationHash: factoryExecutionConfigurationHash(parsed), profileHash: digest(parsed.engineering.profile),
+    repository: parsed.engineering.profile.repository, agentId: parsed.engineering.agentId };
+  requireThat(enrollment.ownerId === profile.ownerId && enrollment.installationId === profile.installationId &&
+    enrollment.factoryVersion === c.factoryVersion && hash(enrollment.ownerFactoryAdapter ?? null) === hash(expected), 'FACTORY_ENROLLMENT_BINDING_MISMATCH');
+}
+
 /** One semantic credential reference supplies all of its environment aliases; no credential generation or values in manifests. */
 export async function environmentConfiguration(manifest, files) {
   const { hostedProfileSchema, hostedTesterProfile } = await import('../../apps/eve/lib/qualification/hosted-profile.ts');
@@ -20,7 +34,7 @@ export async function environmentConfiguration(manifest, files) {
     bundle.template.installation.sources.myeve === manifest.sourceSha, 'BUNDLE_IDENTITY_MISMATCH');
   const enrollment = await json('enrollment');
   requireThat(enrollment.installationId === manifest.installationId && enrollment.ownerId === manifest.ownerId && enrollment.connectionId === manifest.resources.mcConnection, 'ENROLLMENT_IDENTITY_MISMATCH');
-  requireThat(manifest.role !== 'TESTER' || !enrollment.ownerFactoryAdapter, 'TESTER_OWNER_ADAPTER_REFUSED');
+  await assertFactoryEnrollmentBinding(enrollment, runtime, profile);
   const entries = new Map();
   const put = (key, value, type = 'sensitive') => {
     requireThat(typeof value === 'string' && value.length > 0 && !key.startsWith('NEXT_PUBLIC_'), 'INVALID_ENVIRONMENT_VALUE');
@@ -35,6 +49,7 @@ export async function environmentConfiguration(manifest, files) {
   literal('MYEVE_CAPABILITY_CONTROL_ENABLED', 'true');
   literal('MYEVE_EXTERNAL_ALPHA_HOSTED_BETA', 'true');
   literal('MYEVE_QDEV_ENABLED', 'true');
+  literal('MYEVE_QDEV_OWNER_COHORTS', 'true');
   literal('MYEVE_MISSIONCONTROL_MODE', 'APPROVED_NONPRODUCTION');
   literal('MYEVE_MISSIONCONTROL_CAPABILITY_AGENT_ID', manifest.resources.relayAgent);
   literal('MYEVE_MISSIONCONTROL_CAPABILITY_BACKEND_ID', 'missioncontrol-hosted-' + manifest.installationId);

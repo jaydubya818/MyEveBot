@@ -62,10 +62,10 @@ export async function generateArtifacts(config) {
   const mcLease = relayLeaseEnrollmentSchema.parse({ ...g.mcLeaseTemplate, connectionId: m.resources.mcConnection, enrollmentRevision: g.enrollmentRevision, origin: hostedRelayLabel(id) });
   const enrollment = ownerEnrollmentSchema.parse({ ...g.enrollmentTemplate, installationId: id, ownerId: m.ownerId, connectionId: m.resources.mcConnection,
     revision: g.enrollmentRevision, expiresAt, factoryVersion: factory.factoryVersion, executionContractSha256: pins.executionContractSha256,
-    relayLeaseEnrollmentSha256: relayLeaseEnrollmentDigest(mcLease), ...(m.role === 'OWNER' ? { ownerFactoryAdapter: pins.ownerFactoryAdapter } : {}) });
+    relayLeaseEnrollmentSha256: relayLeaseEnrollmentDigest(mcLease), ownerFactoryAdapter: pins.ownerFactoryAdapter });
   requireThat(enrollment.expiresAt <= g.enrollmentTemplate.expiresAt && enrollment.expiresAt <= mcLease.expiresAt && enrollment.activeFrom <= Date.now() &&
-    enrollment.maxCostMicrousd <= m.limits.perWorkMicrousd && enrollment.permitKeys.every(k => k.notAfter >= expiresAt && k.activeFrom <= Date.now() && k.revokedAt === null) && enrollment.revokedAt === null &&
-    (m.role !== 'TESTER' || !enrollment.ownerFactoryAdapter), 'ENROLLMENT_AUTHORITY_WINDOW_MISMATCH');
+    enrollment.maxCostMicrousd <= m.limits.perWorkMicrousd && enrollment.permitKeys.every(k => k.notAfter >= expiresAt && k.activeFrom <= Date.now() && k.revokedAt === null) && enrollment.revokedAt === null,
+    'ENROLLMENT_AUTHORITY_WINDOW_MISMATCH');
   const installation = { profile: 'myeve.private-beta.owner/v1', environment: g.environment, repository: g.repository, inputCommit: g.baseCommit, inputTree: g.baseTree,
     outputBranch: g.outputBranch, operatingProfileSha256: hash(JSON.stringify(pub.profile)), factoryVersionSha256: factory.factoryVersion,
     sources: { myeve: m.sourceSha, factory: config.mac.factorySourceSha, relay: config.mac.relaySourceSha, missioncontrol: config.missioncontrol.sourceSha } };

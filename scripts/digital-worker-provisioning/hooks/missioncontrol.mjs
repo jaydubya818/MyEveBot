@@ -1,7 +1,29 @@
 import { join } from 'node:path';
 import { hash, requireThat } from '../workflow.mjs';
 import { connect, secretFile } from '../postgres.mjs';
+import { assertFactoryEnrollmentBinding } from '../configuration.mjs';
 import { run, readJson, mapEntry, mergeSharedEntry, receipt, verifySource } from './common.mjs';
+
+function assertEnrollmentTransition(current, desired, previousDigest) {
+  if (!current || hash(current.document) === hash(desired)) return;
+  requireThat(hash(current.document) === previousDigest, 'MC_APP_ENROLLMENT_CONFLICT');
+  requireThat(desired.revision === Number(current.revision) + 1, 'MC_ENROLLMENT_NEXT_REVISION_REQUIRED');
+}
+
+/** Canonical guard permits only revision+1 updates. Identical retry must be a readback, never an UPDATE. */
+export async function reconcileAppEnrollment(c, manifest, desired, previousDigest) {
+  try {
+    await c.query('BEGIN'); await c.query("SELECT set_config('myeve.missioncontrol_owner',$1,true)", [manifest.ownerId]);
+    const old = (await c.query('SELECT revision,document FROM missioncontrol_owner_enrollments WHERE owner_id=$1 AND installation_id=$2 FOR UPDATE',
+      [manifest.ownerId, manifest.installationId])).rows[0];
+    assertEnrollmentTransition(old, desired, previousDigest);
+    if (!old) await c.query('INSERT INTO missioncontrol_owner_enrollments(owner_id,installation_id,revision,document) VALUES($1,$2,$3,$4)',
+      [manifest.ownerId, manifest.installationId, desired.revision, desired]);
+    else if (hash(old.document) !== hash(desired)) await c.query('UPDATE missioncontrol_owner_enrollments SET revision=$3,document=$4 WHERE owner_id=$1 AND installation_id=$2',
+      [manifest.ownerId, manifest.installationId, desired.revision, desired]);
+    await c.query('COMMIT');
+  } catch (error) { await c.query('ROLLBACK'); throw error; }
+}
 
 /** Port of mc-prod.mjs, constrained to the installation's ALREADY authorized connection. No renewal or connect grants are minted. */
 export function convexClient(config) {
@@ -31,7 +53,7 @@ export function missionControlHook(config, client = convexClient(config.missionc
     requireThat(full.installationId === m.installationId && full.ownerId === m.ownerId && full.connectionId === m.resources.mcConnection &&
       full.maxCostMicrousd <= m.limits.perWorkMicrousd && full.expiresAt <= Date.parse(cfg.authorizedUntil) && full.expiresAt > Date.now() && full.revokedAt === null,
       'MC_ENROLLMENT_AUTHORITY_MISMATCH');
-    requireThat(m.role !== 'TESTER' || !full.ownerFactoryAdapter, 'TESTER_OWNER_ADAPTER_REFUSED');
+    await assertFactoryEnrollmentBinding(full, await readJson(config.environment.files.runtime), await readJson(config.environment.files.profile));
     const { ownerFactoryAdapter, relayLeaseEnrollmentSha256, ...enrollment } = full;
     const connections = await client.connections(), connection = connections.find(c => c._id === m.resources.mcConnection);
     requireThat(connection && !connection.revokedAt && connection.expiresAt >= full.expiresAt && connection.keyId === cfg.connectionKeyId &&
@@ -61,28 +83,21 @@ export function missionControlHook(config, client = convexClient(config.missionc
     async inspect() {
       await verifySource(cfg.repository, cfg.sourceSha); await client.target();
       const d = await desired(), app = await readApp();
-      if (app && hash(app.document) !== hash(d.full)) requireThat(hash(app.document) === cfg.previousEnrollmentDigest, 'MC_APP_ENROLLMENT_CONFLICT');
+      assertEnrollmentTransition(app, d.full, cfg.previousEnrollmentDigest);
       let matches = app && hash(app.document) === hash(d.full) && hash(d.connection.installedEnrollment ?? null) === hash(d.enrollment);
       for (const [variable, key, value] of d.maps) matches &&= hash(mapEntry(await client.envGet(variable), key) ?? null) === hash(value);
       return matches ? receipt(m, { enrollmentRevision: d.full.revision, connectionId: m.resources.mcConnection }) : { status: 'MISSING' };
     },
     async ensure() {
       await client.target(); const d = await desired();
+      assertEnrollmentTransition(await readApp(), d.full, cfg.previousEnrollmentDigest);
       for (const [variable, key, value] of d.maps) await mergeSharedEntry(client, variable, key, value);
       if (hash(d.connection.installedEnrollment ?? null) !== hash(d.enrollment)) {
         const r = await client.install(cfg.actorOperatorId, m.resources.mcConnection, d.enrollment);
         requireThat(r.revision === d.full.revision, 'MC_INSTALL_READBACK_REQUIRED');
       }
       const c = await connect(config.database.urlFile, m.resources.appDatabase);
-      try {
-        await c.query('BEGIN'); await c.query("SELECT set_config('myeve.missioncontrol_owner',$1,true)", [m.ownerId]);
-        const old = (await c.query('SELECT document FROM missioncontrol_owner_enrollments WHERE owner_id=$1 AND installation_id=$2 FOR UPDATE', [m.ownerId, m.installationId])).rows[0];
-        if (old) {
-          requireThat(hash(old.document) === hash(d.full) || hash(old.document) === cfg.previousEnrollmentDigest, 'MC_APP_ENROLLMENT_CONFLICT');
-          await c.query('UPDATE missioncontrol_owner_enrollments SET revision=$3,document=$4 WHERE owner_id=$1 AND installation_id=$2', [m.ownerId, m.installationId, d.full.revision, d.full]);
-        } else await c.query('INSERT INTO missioncontrol_owner_enrollments(owner_id,installation_id,revision,document) VALUES($1,$2,$3,$4)', [m.ownerId, m.installationId, d.full.revision, d.full]);
-        await c.query('COMMIT');
-      } catch (error) { await c.query('ROLLBACK'); throw error; }
+      try { await reconcileAppEnrollment(c, m, d.full, cfg.previousEnrollmentDigest); }
       finally { await c.end(); }
     },
   };
