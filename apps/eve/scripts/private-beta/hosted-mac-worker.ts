@@ -72,7 +72,7 @@ async function main() {
         const exported = await exportStaticBuild({ sourceDir: dir, pins: c, profileLockSha256: config.build.lockSha256, profilePackageSha256: config.build.packageSha256,
           image: config.build.image, nodeVersion: config.build.nodeVersion, docker: createBoundedDockerRunner() });
         const artifact = await StaticArtifactCandidate.retain(exported.inventory, exported.pins, exported.load);
-        const builtAt = new Date(Math.min(Date.now(), Date.parse(b.deadline))).toISOString();
+        const builtAt = new Date().toISOString();
         const claim = await attestStaticBuild({ binding: b, artifact, keyId: config.build.issuerKeyId, builtAt, sign });
         // Bytes are read now (the temporary source directory is removed below).
         const bytes = new Map<string, Uint8Array>();

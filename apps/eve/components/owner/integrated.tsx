@@ -742,8 +742,9 @@ export function IntegratedExperience({
             {view === "results" && <>
               {hostedPreviews.filter(r => !selectedId || r.id === selectedId || r.workId === selectedId).map(r => (
                 <Card key={r.id} title={r.title}>
-                  <p>Verified private preview</p>
+                  <p>{r.criteria === 'GENERIC' ? 'Private preview: generic checks passed' : 'Verified private preview'}</p>
                   <p className="owner-muted">{HOSTED_VERIFIER_LABEL} · {date(r.verifiedAt)}</p>
+                  {r.criteria === 'GENERIC' && <p className="owner-muted">Generic checks: build and page load only.</p>}
                   <div className="owner-actions">
                     <a href={r.previewPath} target="_blank" rel="noreferrer">Open preview</a>
                     <Link href={`/work?kind=work&id=${r.workId}`}>Open Work</Link>

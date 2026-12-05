@@ -159,12 +159,12 @@ export async function latestPreview(db: MailboxDb, profile: HostedProfile): Prom
 }
 export const previewResultPath = (artifactSha256: string | "latest") => `/api/previews/v1/${artifactSha256}`;
 
-export type HostedPreviewResult = { id: string; workId: string; title: string; verifiedAt: string; previewPath: string };
+export type HostedPreviewResult = { id: string; workId: string; title: string; verifiedAt: string; previewPath: string; criteria?: 'GENERIC' | 'REQUEST_SPECIFIC' };
 
 /** Only READY previews of this installation's verified builds and personal Work. The preview route still re-verifies access and bytes. */
 export async function listHostedPreviewResults(db: MailboxDb, profile: HostedProfile): Promise<HostedPreviewResult[]> {
   const binding = hostedBinding(profile);
-  const rows = await db.query(`SELECT p.artifact_sha256, p.ready_at, w.id AS work_id, w.title
+  const rows = await db.query(`SELECT p.artifact_sha256, p.ready_at, w.id AS work_id, w.title,p.verdict#>>'{verdict,criteria}' AS verifier_criteria
     FROM hosted_verified_previews p
     JOIN hosted_mac_builds b ON b.installation_id=p.installation_id AND b.owner_id=p.owner_id AND b.artifact_sha256=p.artifact_sha256
     JOIN engineering_work w ON w.scope_id=b.owner_id AND w.scope_kind='personal' AND w.id::text=b.request#>>'{binding,workId}'
@@ -173,6 +173,7 @@ export async function listHostedPreviewResults(db: MailboxDb, profile: HostedPro
   return rows.map(row => ({
     id: String(row.artifact_sha256), workId: String(row.work_id), title: String(row.title),
     verifiedAt: new Date(String(row.ready_at)).toISOString(), previewPath: previewResultPath(String(row.artifact_sha256)),
+    ...(row.verifier_criteria === 'GENERIC' || row.verifier_criteria === 'REQUEST_SPECIFIC' ? { criteria: row.verifier_criteria } : {}),
   }));
 }
 

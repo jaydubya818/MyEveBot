@@ -6,12 +6,12 @@ import { digest, RESULT_PROTOCOL, signLocalResultV4, type LocalResultManifestV4,
  * expected build binding. Used by the Mac job authority tests and the hosted end-to-end test.
  */
 const objectId = (kind: string, bytes: Buffer) => createHash("sha1").update(`${kind} ${bytes.length}\0`).update(bytes).digest("hex");
-export function stage3ResultFixture(options: { ownerId?: string; deadline?: string; key?: { privateKey: KeyObject; publicKey: KeyObject } } = {}) {
+export function stage3ResultFixture(options: { ownerId?: string; deadline?: string; candidateBody?: string; key?: { privateKey: KeyObject; publicKey: KeyObject } } = {}) {
   const pair = options.key ?? generateKeyPairSync("ed25519");
   const tree = (body: string) => Buffer.concat([Buffer.from("100644 index.html\0"), Buffer.from(objectId("blob", Buffer.from(body)), "hex")]);
   const inputTree = tree("before\n"), inputTreeId = objectId("tree", inputTree);
   const base = Buffer.from(`tree ${inputTreeId}\nauthor Synthetic <fixture@example.invalid> 1793016000 +0000\ncommitter Synthetic <fixture@example.invalid> 1793016000 +0000\n\nSynthetic input\n`);
-  const inputCommit = objectId("commit", base), candidateTree = tree("after\n"), candidateTreeId = objectId("tree", candidateTree);
+  const inputCommit = objectId("commit", base), candidateTree = tree(options.candidateBody ?? "after\n"), candidateTreeId = objectId("tree", candidateTree);
   const commit = Buffer.from(`tree ${candidateTreeId}\nparent ${inputCommit}\nauthor Synthetic <fixture@example.invalid> 1793016001 +0000\ncommitter Synthetic <fixture@example.invalid> 1793016001 +0000\n\nSynthetic candidate\n`);
   const candidate = objectId("commit", commit), patch = Buffer.from("Synthetic patch\n"), log = Buffer.from("Synthetic check log\n");
   const configuration = { model: "openai/gpt-5.4-mini", executor: "codex-cli" as const, executorVersion: "synthetic", skillRevision: "synthetic", workerProfile: "container" as const,

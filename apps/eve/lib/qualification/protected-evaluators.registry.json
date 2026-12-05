@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "generic": {
+    "id": "static-browser-v1",
+    "criteria": "GENERIC",
+    "specificationSha256": "5abc813c38809b358b3e93342ea19bd870ae2954f66711ed0cf730766786920c"
+  },
+  "registered": [
+    {
+      "requestSha256": "749786900100459dae5b2730b830992d61c74b28a78da0c934ac69aee1302da5",
+      "evaluatorId": "golden-task-manager-v1",
+      "evaluatorCodeSha256": "f6006b806ea3d505791ad1114a133efcddb1738d0731a62634a07ab8fd8cebb3",
+      "legacyProtectedSpecificationSha256": "a95c04f57c9561b050f77dd946473ea35bbd492dc96e163027b4df7669dbaaad"
+    }
+  ]
+}

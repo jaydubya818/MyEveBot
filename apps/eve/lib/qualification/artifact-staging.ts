@@ -187,11 +187,15 @@ export class ArtifactStagingStore {
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-const asRefusal = (error: unknown) => error instanceof ArtifactStagingRefused ? json(error.status, { error: error.code }) : json(503, { error: "QDEV_VERIFIER_UNAVAILABLE" });
+const asRefusal = (error: unknown) => error instanceof ArtifactStagingRefused ? json(error.status, { ...(error.status === 403 ? { state: 'REFUSED' } : {}), error: error.code }) : json(503, { error: "QDEV_VERIFIER_UNAVAILABLE" });
 
 /** Request handlers for the two artifact routes. The caller (the verifier service) has already authenticated the request. */
-export function artifactRoutes(store: ArtifactStagingStore, expected: { projectSha256: string; sourceSha256: string }) {
-  const foreign = (binding: { projectSha256: string; sourceSha256: string }) => binding.projectSha256 !== expected.projectSha256 || binding.sourceSha256 !== expected.sourceSha256;
+export function artifactRoutes(store: ArtifactStagingStore, expected: { projectSha256: string; sourceSha256: string } |
+  ((candidate: ArtifactCandidate) => Promise<{ projectSha256: string; sourceSha256: string }>)) {
+  const foreign = async (binding: { projectSha256: string; sourceSha256: string }, candidate: ArtifactCandidate) => {
+    const e = typeof expected === 'function' ? await expected(candidate) : expected;
+    return binding.projectSha256 !== e.projectSha256 || binding.sourceSha256 !== e.sourceSha256;
+  };
   const pairs = (header: string | null, names: string[]) => Object.fromEntries((header ?? "").split(":").map((v, i) => [names[i] ?? "extra", v]));
   return {
     async file(request: Request): Promise<Response> {
@@ -203,7 +207,7 @@ export function artifactRoutes(store: ArtifactStagingStore, expected: { projectS
         const binding = bindingShape.safeParse(pairs(request.headers.get("x-qdev-binding"), ["projectSha256", "sourceSha256"]));
         const path = request.headers.get("x-qdev-path") ?? "", claimed = request.headers.get("x-qdev-sha256") ?? "";
         if (!candidate.success || !binding.success) return json(400, { error: "QDEV_ARTIFACT_REQUEST" });
-        if (foreign(binding.data)) return json(403, { error: "QDEV_VERIFIER_FOREIGN_BINDING" });
+        if (await foreign(binding.data, candidate.data)) return json(403, { error: "QDEV_VERIFIER_FOREIGN_BINDING" });
         const bytes = new Uint8Array(await request.arrayBuffer());
         await store.receiveFile(candidate.data, path, claimed, bytes);
         return json(200, { received: true, path, sha256: claimed });
@@ -213,7 +217,7 @@ export function artifactRoutes(store: ArtifactStagingStore, expected: { projectS
       try {
         const parsed = commitRequest.safeParse(body);
         if (!parsed.success) return json(400, { error: "QDEV_ARTIFACT_REQUEST" });
-        if (foreign(parsed.data.binding)) return json(403, { error: "QDEV_VERIFIER_FOREIGN_BINDING" });
+        if (await foreign(parsed.data.binding, parsed.data.candidate)) return json(403, { error: "QDEV_VERIFIER_FOREIGN_BINDING" });
         return json(200, await store.commit(parsed.data.candidate, parsed.data.pins, parsed.data.inventory));
       } catch (error) { return asRefusal(error); }
     },
