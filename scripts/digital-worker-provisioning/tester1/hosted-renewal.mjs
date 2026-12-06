@@ -258,6 +258,8 @@ async function factoryPhase() {
   await waitFor(async () => (await (await fetch('http://127.0.0.1:8793/api/health')).json()).status === 'ok' && statSync(factsFile).mtimeMs >= statSync(file).mtimeMs,
     'FACTORY_RESTART_READBACK_REQUIRED');
   // The price card is published in the host facts (provider.price); it is not part of the Factory configuration digest.
+  // The host re-writes its facts 0644; installation custody (secretFile readers) requires 0600.
+  (await import('node:fs')).chmodSync(factsFile, 0o600);
   const published = rj(factsFile), facts = published.factory, old = before.generation.qualification.spendReview;
   requireThat(facts.sourceDigest === old.sourceDigest && hash(published.provider?.price) === hash(card), 'FACTORY_RESTART_FACTS_UNEXPECTED');
   return note('factory', { price: { revision: card.revision, validUntil: card.validUntil }, sourceDigest: facts.sourceDigest, configurationDigest: facts.configurationDigest,
