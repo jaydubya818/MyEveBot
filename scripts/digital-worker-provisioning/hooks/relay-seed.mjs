@@ -17,7 +17,7 @@ const { appendAuditRecordInTransaction } = await load('lib/v2/evidence/audit.ts'
 const { registerCapabilityDefinition, publishRelaySafetyPolicy } = await load('lib/v2/policy/index.ts');
 const { issueAgentPassport } = await load('lib/v2/passports.ts');
 const { exchangeWorkloadBootstrap } = await load('lib/v2/leases.ts');
-const { canonicalJson } = await load('lib/v2/contracts.ts');
+const { canonicalJson } = await load('lib/v2/contracts/index.ts');
 const { purposeSigner } = await load('lib/v2/evidence/signing-provider.ts');
 const { and, eq, isNull } = createRequire(cfg.repository + '/package.json')('drizzle-orm');
 const scope = `myeve.hosted:${m.installationId}:${m.ownerId}`, stable = prefix => prefix + '_' + hash([scope, prefix]).slice(0, 32);
