@@ -6,16 +6,18 @@ import { digest, RESULT_PROTOCOL, signLocalResultV4, type LocalResultManifestV4,
  * expected build binding. Used by the Mac job authority tests and the hosted end-to-end test.
  */
 const objectId = (kind: string, bytes: Buffer) => createHash("sha1").update(`${kind} ${bytes.length}\0`).update(bytes).digest("hex");
-export function stage3ResultFixture(options: { ownerId?: string; deadline?: string; candidateBody?: string; issuedAt?: string; key?: { privateKey: KeyObject; publicKey: KeyObject } } = {}) {
+export function stage3ResultFixture(options: { ownerId?: string; deadline?: string; candidateBody?: string; issuedAt?: string; key?: { privateKey: KeyObject; publicKey: KeyObject };
+  /** The final stage made no change: its candidate is its input commit (already holding candidateBody), with an empty patch. */
+  noChange?: boolean } = {}) {
   const pair = options.key ?? generateKeyPairSync("ed25519");
   const anchor = options.issuedAt ? Date.parse(options.issuedAt) - 400 : Date.parse('2026-11-05T10:00:00.000Z');
   const at = (offset: number) => new Date(anchor + offset).toISOString();
   const tree = (body: string) => Buffer.concat([Buffer.from("100644 index.html\0"), Buffer.from(objectId("blob", Buffer.from(body)), "hex")]);
-  const inputTree = tree("before\n"), inputTreeId = objectId("tree", inputTree);
+  const inputTree = options.noChange ? tree(options.candidateBody ?? "after\n") : tree("before\n"), inputTreeId = objectId("tree", inputTree);
   const base = Buffer.from(`tree ${inputTreeId}\nauthor Synthetic <fixture@example.invalid> 1793016000 +0000\ncommitter Synthetic <fixture@example.invalid> 1793016000 +0000\n\nSynthetic input\n`);
-  const inputCommit = objectId("commit", base), candidateTree = tree(options.candidateBody ?? "after\n"), candidateTreeId = objectId("tree", candidateTree);
-  const commit = Buffer.from(`tree ${candidateTreeId}\nparent ${inputCommit}\nauthor Synthetic <fixture@example.invalid> 1793016001 +0000\ncommitter Synthetic <fixture@example.invalid> 1793016001 +0000\n\nSynthetic candidate\n`);
-  const candidate = objectId("commit", commit), patch = Buffer.from("Synthetic patch\n"), log = Buffer.from("Synthetic check log\n");
+  const inputCommit = objectId("commit", base), candidateTree = options.noChange ? inputTree : tree(options.candidateBody ?? "after\n"), candidateTreeId = objectId("tree", candidateTree);
+  const commit = options.noChange ? base : Buffer.from(`tree ${candidateTreeId}\nparent ${inputCommit}\nauthor Synthetic <fixture@example.invalid> 1793016001 +0000\ncommitter Synthetic <fixture@example.invalid> 1793016001 +0000\n\nSynthetic candidate\n`);
+  const candidate = objectId("commit", commit), patch = options.noChange ? Buffer.alloc(0) : Buffer.from("Synthetic patch\n"), log = Buffer.from("Synthetic check log\n");
   const configuration = { model: "openai/gpt-5.4-mini", executor: "codex-cli" as const, executorVersion: "synthetic", skillRevision: "synthetic", workerProfile: "container" as const,
     verificationImage: "synthetic-verifier", nodeVersion: "v24.18.1", platform: "linux", architecture: "arm64", commands: ["npm test"], allowedPaths: ["index.html"], timeoutMs: 1000 };
   const sourceDigest = "1".repeat(64), configurationDigest = digest(configuration), factoryId = "myfactory-local-v4", factoryVersion = digest({ sourceDigest, configurationDigest });
