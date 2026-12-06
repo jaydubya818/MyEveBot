@@ -142,7 +142,7 @@ const RELAY = { generation: GEN, workloadKeyFile: `${T}/keys/relay-workload-g${G
   mcLeaseTemplateFile: `${T}/relay/mc-lease-template-${R}.json`, tokenFile: `${T}/relay/workload-token-${R}` };
 if (!FIRST) Object.assign(RELAY, { workloadKeyFile: before.relay.workloadKeyFile, bootstrapSecretFile: before.relay.bootstrapSecretFile, bootstrapRecordFile: before.relay.bootstrapRecordFile });
 const envValue = v => { const s = String(v); // same dotenv literal rules as tester-config.mjs (parseEnv round trip)
-  if (!/[\r\n]/.test(s)) { requireThat(!s.includes("'"), 'ENV_VALUE_NOT_LITERAL_SAFE'); return `'${s}'`; }
+  if (!/[\r\n]/.test(s)) { if (!s.includes("'")) return `'${s}'`; requireThat(!s.includes('`'), 'ENV_VALUE_NOT_LITERAL_SAFE'); return '`' + s + '`'; }
   requireThat(!/[\r"\\]/.test(s), 'ENV_VALUE_NOT_LITERAL_SAFE'); return `"${s.replace(/\n/g, '\\n')}"`; };
 async function configurePhase() {
   const c1 = done('connect'); requireThat(c1, 'RENEWAL_CONNECT_REQUIRED');
@@ -152,6 +152,8 @@ async function configurePhase() {
     // Previous environment = exactly what the current deployment was built from (custody for publication's backup of protected rows).
     const entries = await environmentConfiguration(before.manifest, before.environment.files);
     put(P.previousEnv, entries.map(e => `${e.key}=${envValue(e.value)}`).join('\n') + '\n');
+    const roundTrip = (await import('node:util')).parseEnv(readFileSync(P.previousEnv, 'utf8'));
+    requireThat(entries.every(e => roundTrip[e.key] === e.value) && Object.keys(roundTrip).length === entries.length, 'PREVIOUS_ENVIRONMENT_CUSTODY_ROUND_TRIP');
     const { vercelClient } = await import('../hooks/publication.mjs'), alias = await vercelClient(before.publication).alias(before.manifest.origin);
     requireThat(alias.projectId === before.manifest.projectId, 'VERCEL_ALIAS_PROJECT_MISMATCH');
     const a = await connect(before.database.urlFile, before.manifest.resources.appDatabase);
