@@ -80,6 +80,35 @@ test('publication preserves unrelated env, applies once, and recovers a lost red
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('publication replaces production rows whose type Vercel cannot convert in place, and rollback restores the original types', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'myeve-publication-types-'));
+  try {
+    await mkdir(join(root, '.vercel')); await writeFile(join(root, '.vercel/project.json'), JSON.stringify({ projectId: 'project', orgId: 'team' }), { mode: 0o600 });
+    await writeFile(join(root, 'previous.env'), 'OWNER=person\n', { mode: 0o600 });
+    const manifest = { installationId: 'tester-1', ownerId: 'person', projectId: 'project', origin: 'https://tester.example.com', sourceSha: 'a'.repeat(40), rollbackDeploymentId: 'old' };
+    const config = { manifest, stateDirectory: root, publication: { directory: root, teamId: 'team', previousEnvironmentFile: join(root, 'previous.env'), currentSourceSha: manifest.sourceSha,
+      sourceAttestations: { old: { sourceSha: manifest.sourceSha, evidenceRef: 'operator reviewed original CLI archive' } } } };
+    let rows = [{ id: 'owner', key: 'OWNER', value: '', decrypted: false, type: 'sensitive', target: ['production'] },
+      { id: 'db', key: 'DB', value: 'postgres://old', type: 'encrypted', target: ['production'] }, { id: 'preview-db', key: 'DB', value: 'postgres://preview', type: 'encrypted', target: ['preview'] }];
+    let alias = 'old', next = 0;
+    const client = { list: async () => structuredClone(rows),
+      // Like Vercel: an upsert may change a value but never convert an existing row between sensitive and plain/encrypted.
+      upsert: async (_, entries) => { for (const e of entries) { const i = rows.findIndex(r => r.key === e.key && r.target.includes('production'));
+        if (i >= 0 && rows[i].type !== e.type) throw Error('cannot convert type in place'); const row = { id: 'n' + ++next, ...e }; if (i >= 0) rows[i] = row; else rows.push(row); } },
+      remove: async (_, id) => { rows = rows.filter(r => r.id !== id); },
+      alias: async () => ({ projectId: 'project', deploymentId: alias }), deployment: async id => ({ id, projectId: 'project', readyState: 'READY', source: 'cli',
+        meta: id === 'old' ? { action: 'create' } : { action: 'redeploy', originalDeploymentId: 'old' } }),
+      redeploy: async () => { alias = 'new'; return 'https://new.example.com'; }, rollback: async id => { alias = id; } };
+    const hooks = publicationHooks(config, client), entries = [{ key: 'DB', value: 'postgres://new', type: 'sensitive', target: ['production'] },
+      { key: 'OWNER', value: 'person', type: 'plain', target: ['production'] }];
+    await hooks.publishEnvironment({ entries }); assert.equal(await hooks.environmentReadback({ entries }), true);
+    assert.deepEqual(rows.filter(r => r.target.includes('production')).map(r => [r.key, r.type]).sort(), [['DB', 'sensitive'], ['OWNER', 'plain']]);
+    assert.equal(rows.find(r => r.target.includes('preview')).value, 'postgres://preview');
+    await hooks.rollbackConfiguration(); assert.equal(await hooks.rollbackReadback(), true);
+    assert.deepEqual(rows.filter(r => r.target.includes('production')).map(r => [r.key, r.type, r.value]).sort(), [['DB', 'encrypted', 'postgres://old'], ['OWNER', 'sensitive', 'person']]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('CLI redeploy lineage inherits an attested archive source and rejects foreign, cyclic, broken or overlong chains', async () => {
   const root = { id: 'original', projectId: 'project', source: 'cli', meta: { action: 'create' } }, sha = 'a'.repeat(40);
   const records = { original: root, second: { id: 'second', projectId: 'project', source: 'cli', meta: { action: 'redeploy', originalDeploymentId: 'original' } },

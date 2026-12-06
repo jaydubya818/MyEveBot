@@ -46,6 +46,12 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
   const production = rows => rows.filter(r => (Array.isArray(r.target) ? r.target : [r.target]).includes('production') && !r.gitBranch);
   const marker = entries => 'myeve-provisioning:' + hash([m.installationId, m.sourceSha, entries]);
   const rollbackMarker = backup => 'myeve-rollback:' + hash(backup);
+  // Vercel cannot convert a variable between Secret (sensitive) and Config (plain/encrypted) in place: remove that production row, then create it.
+  async function upsertReplacingTypes(entries) {
+    const rows = production(await client.list(m.projectId));
+    for (const e of entries) for (const r of rows.filter(r => r.key === e.key && r.type !== e.type)) await client.remove(m.projectId, r.id);
+    await client.upsert(m.projectId, entries);
+  }
   async function linkedProject() {
     const project = await readJson(join(cfg.directory, '.vercel/project.json'));
     requireThat(project.projectId === m.projectId && project.orgId === cfg.teamId, 'VERCEL_LINKED_PROJECT_MISMATCH');
@@ -85,7 +91,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
       }
       requireThat((await readJson(backupFile)).binding === hash(m), 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
       if (!await matches(entries)) {
-        await client.upsert(m.projectId, entries.map(e => ({ ...e, comment: marker(entries) })));
+        await upsertReplacingTypes(entries.map(e => ({ ...e, comment: marker(entries) })));
         requireThat(await matches(entries), 'ENVIRONMENT_WRITE_READBACK_REQUIRED');
       }
       if (!await exists(deploymentFile)) {
@@ -108,7 +114,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
       await linkedProject(); const b = await readJson(backupFile);
       requireThat(b.binding === hash(m) && b.deploymentId === m.rollbackDeploymentId, 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
       const restore = b.entries.filter(e => !e.absent).map(e => ({ ...e, comment: rollbackMarker(b) }));
-      if (restore.length) await client.upsert(m.projectId, restore);
+      if (restore.length) await upsertReplacingTypes(restore);
       for (const e of b.entries.filter(e => e.absent)) {
         const rows = production(await client.list(m.projectId)).filter(r => r.key === e.key);
         for (const row of rows) await client.remove(m.projectId, row.id);
