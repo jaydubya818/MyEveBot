@@ -74,6 +74,12 @@ export async function environmentConfiguration(manifest, files) {
     literal('EVE_PROJECT_NAME', 'myeve-alpha-' + manifest.installationId);
     const policy = await json('alphaPolicy');
     requireThat(policy.ownerId === manifest.ownerId && policy.projectId === manifest.projectId, 'TESTER_POLICY_MISMATCH');
+    // MyEveBot #128: the installed app-DB singleton is canonical. Checked before staging/publication (inspect and apply both stage
+    // through here); the witness installation digest must be derived from the same policy (policy-binding.mjs).
+    const { assertCanonicalPolicy, readInstalledPolicy } = await import('./policy-binding.mjs');
+    requireThat(files.appDirectUrl && files.witnessInstallationDigest, 'CANONICAL_POLICY_INPUTS_REQUIRED');
+    await assertCanonicalPolicy({ manifest, policy, ...await readInstalledPolicy(files.appDirectUrl, manifest.resources.appDatabase),
+      witnessInstallationDigest: await secretFile(files.witnessInstallationDigest) });
     literal('MYEVE_EXTERNAL_ALPHA_POLICY', JSON.stringify(policy));
     const { externalAlphaPolicySchema, externalAlphaPolicy } = await import('../../apps/eve/lib/external-alpha/policy.ts');
     const { digest } = await import('../../apps/eve/lib/engineering/contract.ts');
