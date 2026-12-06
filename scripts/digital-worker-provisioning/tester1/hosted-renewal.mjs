@@ -11,7 +11,7 @@
 //      enrolls the ONE authorized replacement witness store; later revisions only re-bind the 7-day MissionControl connection.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, statSync } from 'node:fs';
 import { createHash, randomBytes, generateKeyPairSync } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { hash, requireThat, validateManifest } from '../workflow.mjs';
 import { databaseIdentity, secretFile, connect } from '../postgres.mjs';
@@ -448,11 +448,24 @@ async function planPhase() {
 async function verifyPhase() {
   const s = rj(ACTIVE);
   requireThat(hash(s.manifest) === journal.stagedBinding && (done('capability') || !FIRST) && done('publish'), 'RENEWAL_VERIFY_PREREQUISITES');
-  const out = sh(s.mac.node, ['--import', 'tsx', `${HERE}/cli.mjs`, '--plan', 'tester-1', ACTIVE], { cwd: `${HERE}/../..`, timeout: 600000,
-    env: { MYEVE_INTEGRATION_OPERATOR: process.env.MYEVE_INTEGRATION_OPERATOR } }).trim().split('\n').pop();
-  const workflow = JSON.parse(out);
-  requireThat(workflow.status === 'PLANNED' && workflow.pending.length === 0 && workflow.completed.length === 10, 'WORKFLOW_VERIFY_INCOMPLETE');
-  const { createAdapters } = await import(s.adapterModule), adapters = await createAdapters(s);
+  // Every #130 step's own read-only inspect under the new binding (the same adapters `--plan/--verify` use), reported per step.
+  const { createAdapters } = await import(s.adapterModule), adapters = await createAdapters(s), { steps } = await import('../workflow.mjs'), binding = hash(s.manifest);
+  const inspected = {};
+  for (const step of steps) {
+    try { const r = await adapters[step].inspect({ manifest: s.manifest, binding, state: null, idempotencyKey: hash(['tester-1', binding, step]) });
+      inspected[step] = r.status === 'MATCH' && r.binding === binding ? 'MATCH' : r.status; }
+    catch (e) { inspected[step] = /^[A-Z][A-Z0-9_]+$/.test(e.message) ? e.message : 'UNRESOLVED'; }
+  }
+  const pendingSteps = Object.entries(inspected).filter(([, v]) => v !== 'MATCH');
+  // The only reading this renewal may not satisfy by itself: readiness reuses the owner's shared provider probe (< 1 h old, no provider call).
+  requireThat(pendingSteps.every(([k, v]) => k === 'readiness' && v === 'EXISTING_SHARED_PROVIDER_PROBE_REQUIRED'), 'WORKFLOW_VERIFY_INCOMPLETE');
+  let workflow = null;
+  if (!pendingSteps.length) { // records the new binding's #130 state (plan mode: inspect only, no step applies)
+    const r = spawnSync(s.mac.node, ['--import', 'tsx', `${HERE}/cli.mjs`, '--plan', 'tester-1', ACTIVE], { cwd: `${HERE}/../..`, encoding: 'utf8', timeout: 600000,
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_ENV')), MYEVE_INTEGRATION_OPERATOR: process.env.MYEVE_INTEGRATION_OPERATOR } });
+    workflow = JSON.parse((r.stdout.trim() || r.stderr.trim()).split('\n').pop());
+    requireThat(workflow.status === 'PLANNED' && workflow.pending.length === 0 && workflow.completed.length === 10, 'WORKFLOW_VERIFY_INCOMPLETE');
+  }
   requireThat(await adapters.isolation(s.manifest) === true, 'LIVE_ISOLATION_REQUIRED');
   const denials = await witnessDenials(s);
   const old = { identity: before.manifest.resources.witnessDatabase, adminUrlFile: before.witness.adminUrlFile };
@@ -461,7 +474,17 @@ async function verifyPhase() {
   requireThat(sameDispatch && sameLimits && samePeers, 'RENEWAL_SCOPE_EVIDENCE_CHANGED');
   const dep = await deploymentState(s);
   requireThat(dep.deploymentId === done('publish').deploymentId && dep.sourceSha === s.manifest.sourceSha && dep.health === 'ready', 'RENEWAL_DEPLOYMENT_READBACK_REQUIRED');
-  return note('verify', { workflow, isolation: true, witnessDenials: denials, deployment: dep, ...after, unchanged: { dispatch: sameDispatch, limits: sameLimits, peers: samePeers } });
+  const keys = publicKeyFingerprints(s), keysBefore = publicKeyFingerprints(before);
+  return note('verify', { inspected, workflow, isolation: true, witnessDenials: denials, deployment: dep, ...after, publicKeys: keys,
+    unchanged: { dispatch: sameDispatch, limits: sameLimits, peers: samePeers, publicKeys: hash(keys) === hash(keysBefore) } });
+}
+/** Public service keys only (fingerprints): the renewal must re-date windows without rotating any key. */
+function publicKeyFingerprints(config) {
+  const f = config.environment.files, profile = rj(f.profile), enrollment = rj(f.enrollment), runtime = rj(f.runtime), lease = rj(f.mcLease);
+  return { buildIssuer: profile.build.issuer.spkiSha256, verifier: profile.verifier.keys.map(k => k.keyId + ':' + sha(k.publicKeyPem).slice(0, 16)),
+    factoryResult: runtime.connection.keys.map(k => k.keyId + ':' + sha(k.publicKey).slice(0, 16)), permit: enrollment.permitKeys.map(k => k.keyId.slice(0, 16)),
+    relayPermit: lease.relayKey.keyId + ':' + hash(lease.relayKey.jwk).slice(0, 16), confirmation: config.missioncontrol.confirmationInstallation.keys.map(k => k.keyId.slice(0, 16)),
+    capabilityDestinations: config.capability.destinations.map(d => d.key_id) };
 }
 /** The replacement witness login connects only to its own store: refused by the old store, every app and every other database of its project. */
 async function witnessDenials(s) {
