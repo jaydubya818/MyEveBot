@@ -80,7 +80,7 @@ test('publication preserves unrelated env, applies once, and recovers a lost red
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('publication replaces production rows whose type Vercel cannot convert in place, and rollback restores the original types', async () => {
+test('publication keeps existing protected types, never deletes a row, resumes after interruption, and holds drift or plain-to-protected for review', async () => {
   const root = await mkdtemp(join(tmpdir(), 'myeve-publication-types-'));
   try {
     await mkdir(join(root, '.vercel')); await writeFile(join(root, '.vercel/project.json'), JSON.stringify({ projectId: 'project', orgId: 'team' }), { mode: 0o600 });
@@ -89,23 +89,36 @@ test('publication replaces production rows whose type Vercel cannot convert in p
     const config = { manifest, stateDirectory: root, publication: { directory: root, teamId: 'team', previousEnvironmentFile: join(root, 'previous.env'), currentSourceSha: manifest.sourceSha,
       sourceAttestations: { old: { sourceSha: manifest.sourceSha, evidenceRef: 'operator reviewed original CLI archive' } } } };
     let rows = [{ id: 'owner', key: 'OWNER', value: '', decrypted: false, type: 'sensitive', target: ['production'] },
-      { id: 'db', key: 'DB', value: 'postgres://old', type: 'encrypted', target: ['production'] }, { id: 'preview-db', key: 'DB', value: 'postgres://preview', type: 'encrypted', target: ['preview'] }];
-    let alias = 'old', next = 0;
+      { id: 'db', key: 'DB', value: 'postgres://old', type: 'encrypted', target: ['production'] }, { id: 'preview-db', key: 'DB', value: 'postgres://preview', type: 'encrypted', target: ['preview'] },
+      { id: 'other', key: 'OTHER', value: 'keep', type: 'plain', target: ['production'] }];
+    let alias = 'old', writes = 0, removes = 0, builds = 0;
     const client = { list: async () => structuredClone(rows),
-      // Like Vercel: an upsert may change a value but never convert an existing row between sensitive and plain/encrypted.
-      upsert: async (_, entries) => { for (const e of entries) { const i = rows.findIndex(r => r.key === e.key && r.target.includes('production'));
-        if (i >= 0 && rows[i].type !== e.type) throw Error('cannot convert type in place'); const row = { id: 'n' + ++next, ...e }; if (i >= 0) rows[i] = row; else rows.push(row); } },
-      remove: async (_, id) => { rows = rows.filter(r => r.id !== id); },
+      // Like Vercel: an upsert may change a value but never converts an existing row between sensitive and plain/encrypted.
+      upsert: async (_, entries) => { writes++; for (const e of entries) { const i = rows.findIndex(r => r.key === e.key && r.target.includes('production'));
+        if (i >= 0 && rows[i].type !== e.type) throw Error('cannot convert type in place'); const row = { ...(i >= 0 ? rows[i] : { id: e.key }), ...e }; if (i >= 0) rows[i] = row; else rows.push(row); } },
+      remove: async () => { removes++; },
       alias: async () => ({ projectId: 'project', deploymentId: alias }), deployment: async id => ({ id, projectId: 'project', readyState: 'READY', source: 'cli',
         meta: id === 'old' ? { action: 'create' } : { action: 'redeploy', originalDeploymentId: 'old' } }),
-      redeploy: async () => { alias = 'new'; return 'https://new.example.com'; }, rollback: async id => { alias = id; } };
+      redeploy: async () => { builds++; alias = 'new'; throw Error('acknowledgment lost'); }, rollback: async id => { alias = id; } };
     const hooks = publicationHooks(config, client), entries = [{ key: 'DB', value: 'postgres://new', type: 'sensitive', target: ['production'] },
       { key: 'OWNER', value: 'person', type: 'plain', target: ['production'] }];
+    await assert.rejects(hooks.publishEnvironment({ entries }), /acknowledgment lost/);   // interrupted after the env write, before the build ack
     await hooks.publishEnvironment({ entries }); assert.equal(await hooks.environmentReadback({ entries }), true);
-    assert.deepEqual(rows.filter(r => r.target.includes('production')).map(r => [r.key, r.type]).sort(), [['DB', 'sensitive'], ['OWNER', 'plain']]);
-    assert.equal(rows.find(r => r.target.includes('preview')).value, 'postgres://preview');
-    await hooks.rollbackConfiguration(); assert.equal(await hooks.rollbackReadback(), true);
-    assert.deepEqual(rows.filter(r => r.target.includes('production')).map(r => [r.key, r.type, r.value]).sort(), [['DB', 'encrypted', 'postgres://old'], ['OWNER', 'sensitive', 'person']]);
+    assert.equal(writes, 1); assert.equal(builds, 1); assert.equal(removes, 0);
+    const prod = () => rows.filter(r => r.target.includes('production')).map(r => [r.key, r.type]).sort();
+    assert.deepEqual(prod(), [['DB', 'encrypted'], ['OTHER', 'plain'], ['OWNER', 'sensitive']]);
+    assert.equal(rows.find(r => r.key === 'DB' && r.target.includes('production')).value, 'postgres://new');
+    assert.equal(rows.find(r => r.target.includes('preview')).value, 'postgres://preview'); assert.equal(rows.find(r => r.key === 'OTHER').value, 'keep');
+    await hooks.rollbackConfiguration(); assert.equal(await hooks.rollbackReadback(), true); assert.equal(removes, 0);
+    assert.deepEqual(prod(), [['DB', 'encrypted'], ['OTHER', 'plain'], ['OWNER', 'sensitive']]);
+    assert.equal(rows.find(r => r.key === 'DB' && r.target.includes('production')).value, 'postgres://old');
+    const before = writes;
+    rows.find(r => r.id === 'db').target = ['production', 'preview'];                     // drifted multi-target row: held, never deleted or written
+    await assert.rejects(hooks.publishEnvironment({ entries }), /MULTI_ENVIRONMENT_VALUE_REQUIRES_REVIEW/);
+    rows.find(r => r.id === 'db').target = ['production'];
+    await assert.rejects(hooks.publishEnvironment({ entries: [...entries, { key: 'OTHER', value: 'x', type: 'sensitive', target: ['production'] }] }),
+      /VERCEL_TYPE_CONVERSION_REQUIRES_REVIEW/);                                           // plain -> protected needs review
+    assert.equal(writes, before); assert.equal(removes, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

@@ -46,11 +46,18 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
   const production = rows => rows.filter(r => (Array.isArray(r.target) ? r.target : [r.target]).includes('production') && !r.gitBranch);
   const marker = entries => 'myeve-provisioning:' + hash([m.installationId, m.sourceSha, entries]);
   const rollbackMarker = backup => 'myeve-rollback:' + hash(backup);
-  // Vercel cannot convert a variable between Secret (sensitive) and Config (plain/encrypted) in place: remove that production row, then create it.
-  async function upsertReplacingTypes(entries) {
-    const rows = production(await client.list(m.projectId));
-    for (const e of entries) for (const r of rows.filter(r => r.key === e.key && r.type !== e.type)) await client.remove(m.projectId, r.id);
-    await client.upsert(m.projectId, entries);
+  // Vercel cannot convert a variable's type in place, and this hook never deletes a row to do so. An existing production row must be singleton and
+  // production-only; a protected (sensitive/encrypted) row keeps its type; a plain row that the configuration wants protected is held for review.
+  function effective(entries, rows) {
+    return entries.map(e => {
+      const found = rows.filter(r => r.key === e.key);
+      if (!found.length) return e;
+      requireThat(found.length === 1 && Array.isArray(found[0].target) && found[0].target.length === 1 && !found[0].customEnvironmentIds?.length,
+        'MULTI_ENVIRONMENT_VALUE_REQUIRES_REVIEW');
+      if (found[0].type === e.type) return e;
+      requireThat(['sensitive', 'encrypted'].includes(found[0].type), 'VERCEL_TYPE_CONVERSION_REQUIRES_REVIEW');
+      return { ...e, type: found[0].type };
+    });
   }
   async function linkedProject() {
     const project = await readJson(join(cfg.directory, '.vercel/project.json'));
@@ -67,7 +74,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
   }
   async function matches(entries) {
     const rows = production(await client.list(m.projectId));
-    return entries.every(e => {
+    return effective(entries, rows).every(e => {
       const found = rows.filter(r => r.key === e.key);
       return found.length === 1 && found[0].type === e.type && (found[0].value === e.value || (e.type === 'sensitive' && found[0].comment === marker(entries)));
     });
@@ -91,7 +98,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
       }
       requireThat((await readJson(backupFile)).binding === hash(m), 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
       if (!await matches(entries)) {
-        await upsertReplacingTypes(entries.map(e => ({ ...e, comment: marker(entries) })));
+        await client.upsert(m.projectId, effective(entries, production(await client.list(m.projectId))).map(e => ({ ...e, comment: marker(entries) })));
         requireThat(await matches(entries), 'ENVIRONMENT_WRITE_READBACK_REQUIRED');
       }
       if (!await exists(deploymentFile)) {
@@ -114,7 +121,7 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
       await linkedProject(); const b = await readJson(backupFile);
       requireThat(b.binding === hash(m) && b.deploymentId === m.rollbackDeploymentId, 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
       const restore = b.entries.filter(e => !e.absent).map(e => ({ ...e, comment: rollbackMarker(b) }));
-      if (restore.length) await upsertReplacingTypes(restore);
+      if (restore.length) await client.upsert(m.projectId, restore);
       for (const e of b.entries.filter(e => e.absent)) {
         const rows = production(await client.list(m.projectId)).filter(r => r.key === e.key);
         for (const row of rows) await client.remove(m.projectId, row.id);
