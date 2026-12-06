@@ -22,7 +22,8 @@ DECLARE call_sha text; guard_sha text;
 BEGIN
  SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') INTO call_sha FROM pg_proc WHERE oid='public.external_alpha_cohort_call(jsonb)'::regprocedure;
  SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') INTO guard_sha FROM pg_proc WHERE oid='public.external_alpha_cohort_guard()'::regprocedure;
- IF call_sha IS DISTINCT FROM '81dd1b5bd5b052e172f3d42297431291dfa509836020128e797dbc8539b890e5' AND call_sha IS DISTINCT FROM '0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752'
+ IF call_sha IS DISTINCT FROM '81dd1b5bd5b052e172f3d42297431291dfa509836020128e797dbc8539b890e5' AND call_sha IS DISTINCT FROM '1a206265d805aeed9d8de8775c85a2639f606cf9ccfa03d67a90327ba1636da8'
+  AND call_sha IS DISTINCT FROM '0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752' -- r1 (status did not record), superseded in place
  THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_BASE_DRIFT: call'; END IF;
  IF guard_sha IS DISTINCT FROM 'cffafe85a62dc4706995d9febe3a36d7725f5b0e4161a30f26cf16d8fbb736be' THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_BASE_DRIFT: guard'; END IF;
  IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='external_alpha_cohort' AND column_name='extended_until')
@@ -168,8 +169,9 @@ BEGIN
  RETURN to_jsonb(r)||jsonb_build_object('replayed',false);
 END $$;
 -- Body = shared-accounting-chat-only.sql lines 9-146 verbatim, except: its four 120-hour expiry
--- expressions become external_alpha_cohort_slot_access_until(cohort, m.slot, activated_at), and one
--- line after `mode=...; n=...;` records the slot-1 login observation.
+-- expressions become external_alpha_cohort_slot_access_until(cohort, m.slot, activated_at), and two
+-- lines record the slot-1 login observation after member authentication: the first line of the `status`
+-- branch (the hosted usage read on sign-in, MyEveBot #128) and the line after `mode=...; n=...;`.
 CREATE OR REPLACE FUNCTION external_alpha_cohort_call(p jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE c external_alpha_cohort%ROWTYPE; m external_alpha_cohort_member%ROWTYPE; prior external_alpha_cohort_admission%ROWTYPE;
  n timestamptz; day integer; amount bigint; owner_day bigint; owner_total bigint; global_day bigint; global_total bigint; kinds integer; mode text;
@@ -183,6 +185,7 @@ BEGIN
  -- One statement snapshot includes central-only reservations after a lost
  -- local acknowledgment. Never expose the other tester's totals or identity.
  IF p->>'mode'='status' THEN
+  IF m.slot='1' THEN INSERT INTO external_alpha_cohort_slot_login_seen(cohort_id,slot,login_role,first_seen_at) VALUES(m.cohort_id,m.slot,session_user,clock_timestamp()) ON CONFLICT DO NOTHING; END IF; -- only write: append-only login observation
   RETURN (WITH timing AS (SELECT statement_timestamp() AS now), totals AS (
    SELECT count(*) FILTER(WHERE a.owner_id=m.owner_id AND a.day_index=floor(extract(epoch FROM t.now)/86400) AND a.kind='CHAT') AS turns,
     COALESCE(sum(a.ceiling_microusd) FILTER(WHERE a.owner_id=m.owner_id AND a.day_index=floor(extract(epoch FROM t.now)/86400)),0) AS owner_day,
@@ -315,7 +318,7 @@ REVOKE ALL ON FUNCTION external_alpha_cohort_slot_window_immutable(),external_al
  external_alpha_cohort_open_slot_window(jsonb),external_alpha_cohort_revoke_slot_window(jsonb) FROM PUBLIC;
 DO $post$
 BEGIN
- IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.external_alpha_cohort_call(jsonb)'::regprocedure) IS DISTINCT FROM '0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752'
+ IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.external_alpha_cohort_call(jsonb)'::regprocedure) IS DISTINCT FROM '1a206265d805aeed9d8de8775c85a2639f606cf9ccfa03d67a90327ba1636da8'
   OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.external_alpha_cohort_guard()'::regprocedure) IS DISTINCT FROM 'cffafe85a62dc4706995d9febe3a36d7725f5b0e4161a30f26cf16d8fbb736be'
  THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_READBACK'; END IF;
 END $post$;

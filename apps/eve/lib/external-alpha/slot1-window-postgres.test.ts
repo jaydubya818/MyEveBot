@@ -9,8 +9,9 @@ import { readAlphaChatUsage } from "./usage.ts";
 import { connection, Env } from "./work-test-fixture.ts";
 
 // Candidate pin (MyEveBot #128 7461208790 / 7461299516). Earlier shared-accounting*.sql files stay byte-identical.
-export const SLOT1_WINDOW_SHA256 = "519ddbe88a37d90de3d492da077d17a742d40aad8cfce92f1f2bc8766eee6214";
-const SLOT1_CALL_PROSRC_SHA256 = "0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752";
+export const SLOT1_WINDOW_SHA256 = "b7d021830a774c968e55b795f644cc03634a7878a78c0bf927950f5bde457d9e";
+// r2: r1 (live since 2026-12-06 19:32Z, prosrc 0201767…) recorded the observation only on non-status calls.
+const SLOT1_CALL_PROSRC_SHA256 = "1a206265d805aeed9d8de8775c85a2639f606cf9ccfa03d67a90327ba1636da8";
 const CHAT_ONLY_CALL_PROSRC_SHA256 = "81dd1b5bd5b052e172f3d42297431291dfa509836020128e797dbc8539b890e5";
 const WEEK = 604800;
 const base = ["shared-accounting.sql", "shared-accounting-recovery.sql", "shared-accounting-zero-gap.sql", "shared-accounting-chat-only.sql"];
@@ -26,15 +27,20 @@ describe("pinned slot-1 window candidate", () => {
     expect(sha(await sql("shared-accounting-chat-only.sql"))).toBe("c1ee56e72f20fae8e277a2bcada1644583dd3de0e9c69114f5d2b20eaca3cb14");
     expect(sha(await sql("shared-accounting-access-extension.sql"))).toBe("e41013ed05f6ab1b1e9b0b30200a10cdd6631088bfe400e04890be505ba86380");
   });
-  it("changes only the four expiry expressions and adds one slot-1 observation line to the chat-only entry point", async () => {
+  it("changes only the four expiry expressions and adds the two slot-1 observation lines to the chat-only entry point", async () => {
     const chatOnly = (await sql("shared-accounting-chat-only.sql")).split("\n").slice(8, 146);
     const text = await sql("shared-accounting-slot1-window.sql");
     const start = text.indexOf("CREATE OR REPLACE FUNCTION external_alpha_cohort_call(");
     const body = text.slice(start, text.indexOf("\nREVOKE ALL ON external_alpha_cohort_slot_login_seen")).split("\n");
-    const removed = chatOnly.filter((l, i) => body[i < 37 ? i : i + 1] !== l);
-    expect(removed.map(l => l.includes("interval '120 hours'"))).toEqual([true, true, true, true]);
-    expect(body[37]).toBe(" IF m.slot='1' THEN INSERT INTO external_alpha_cohort_slot_login_seen(cohort_id,slot,login_role,first_seen_at) VALUES(m.cohort_id,m.slot,session_user,n) ON CONFLICT DO NOTHING; END IF;");
-    expect(body.length).toBe(chatOnly.length + 1);
+    const observation = body.filter(l => l.includes("INSERT INTO external_alpha_cohort_slot_login_seen"));
+    expect(observation).toEqual([
+      "  IF m.slot='1' THEN INSERT INTO external_alpha_cohort_slot_login_seen(cohort_id,slot,login_role,first_seen_at) VALUES(m.cohort_id,m.slot,session_user,clock_timestamp()) ON CONFLICT DO NOTHING; END IF; -- only write: append-only login observation",
+      " IF m.slot='1' THEN INSERT INTO external_alpha_cohort_slot_login_seen(cohort_id,slot,login_role,first_seen_at) VALUES(m.cohort_id,m.slot,session_user,n) ON CONFLICT DO NOTHING; END IF;"]);
+    expect(body[body.indexOf(observation[0]) - 1]).toBe(" IF p->>'mode'='status' THEN");
+    expect(body[body.indexOf(observation[1]) - 1]).toBe(" mode=p->>'mode'; n=clock_timestamp();");
+    const rest = body.filter(l => !observation.includes(l));
+    expect(rest.length).toBe(chatOnly.length);
+    expect(chatOnly.filter((l, i) => rest[i] !== l).map(l => l.includes("interval '120 hours'"))).toEqual([true, true, true, true]);
   });
 });
 
@@ -119,7 +125,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     return { owner, ledger, names, cohortId, token, a, b, chat, turn, history, apply, open, revoke, localOpen, reconcile, seen, centralCount, windows, callSha, violations };
   }
 
-  it("is inert after apply: history, guard and fences unchanged; status never records; exact re-apply is a no-op", async () => {
+  it("is inert after apply: history, guard and fences unchanged; status records only the slot-1 login; exact re-apply is a no-op", async () => {
     const s = await make();
     const h0 = await s.history(), n0 = await s.centralCount();
     await expect(s.chat(s.a)).rejects.toThrow("SHARED_FENCED");
@@ -128,8 +134,12 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     expect(await s.history()).toBe(h0);
     await expect(s.chat(s.a)).rejects.toThrow("SHARED_FENCED");
     await expect(s.chat(s.b)).rejects.toThrow("SHARED_FENCED");
+    expect((await readAlphaChatUsage(s.b.db, s.b.policy)).state).toBe("expired");
+    expect(await s.seen()).toEqual([]); // Tester 2's status records nothing
     expect((await readAlphaChatUsage(s.a.db, s.a.policy)).state).toBe("expired");
-    expect(await s.seen()).toEqual([]);
+    expect((await readAlphaChatUsage(s.a.db, s.a.policy)).state).toBe("expired");
+    expect(await s.seen()).toEqual([{ slot: "1", login_role: s.names.slot1 }]); // once, as the restricted login
+    expect(await s.history()).toBe(h0);
     await s.apply();
     expect(await s.callSha()).toBe(SLOT1_CALL_PROSRC_SHA256);
     expect([await s.centralCount(), await s.windows(), await s.history()]).toEqual([n0, 0, h0]);
@@ -152,6 +162,20 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     await expect(s.owner.query(`INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,duration_seconds,opens_at,closes_at,approved_by,reason,approval_txid)
       SELECT $1,$2,'1',$3,$4,now(),604801,now(),clock_timestamp()+interval '1 hour','jay',$5,0`, [randomUUID(), s.cohortId, s.a.owner, s.names.slot1, REASON])).rejects.toThrow(/OUT_OF_BOUNDS|check constraint/);
     expect(await s.windows()).toBe(0);
+  }, 120000);
+
+  it("a status-only observation (the hosted usage read on sign-in) is enough to approve and open the single window", async () => {
+    const s = await make(); await s.apply();
+    await expect(s.open()).rejects.toThrow("LOGIN_NOT_OBSERVED: 0");
+    const n0 = await s.centralCount(), h0 = await s.history();
+    await readAlphaChatUsage(s.a.db, s.a.policy);
+    expect(await s.seen()).toEqual([{ slot: "1", login_role: s.names.slot1 }]);
+    expect([await s.centralCount(), await s.history()]).toEqual([n0, h0]);
+    await s.localOpen(s.a);
+    expect(Number((await s.open()).duration_seconds)).toBe(WEEK);
+    await s.chat(s.a);
+    expect(await s.centralCount()).toBe(n0 + 1);
+    await expect(s.chat(s.b)).rejects.toThrow("SHARED_FENCED");
   }, 120000);
 
   it("opens slot 1 once, for <=168h, for its bound login only; Tester 2, the owner, WORK and every cap stay fenced", async () => {
@@ -184,7 +208,8 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     }
     await expect(s.chat(s.b)).rejects.toThrow("SHARED_FENCED");
     expect((await readAlphaChatUsage(s.b.db, s.b.policy)).state).toBe("expired");
-    expect([await s.centralCount(), await s.seen()]).toEqual([n1, [{ slot: "1", login_role: s.names.slot1 }]]);
+    // r2: status records whichever login presented the slot-1 credential. Evidence only: the open window stays bound to its login above.
+    expect([await s.centralCount(), await s.seen()]).toEqual([n1, [s.names.owner, s.names.slot1, s.names.slot2].sort().map(login_role => ({ slot: "1", login_role }))]);
     await expect(s.ledger.slot1.query("SELECT external_alpha_cohort_call($1::jsonb)", [JSON.stringify({ mode: "reserve", kind: "WORK", id: randomUUID(), cohortId: s.cohortId,
       ownerId: s.a.owner, slot: "1", policySha256: digest(s.a.policy), credential: s.token["1"], bindingSha256: digest("w"), requestSha256: digest("w") })])).rejects.toThrow("CHAT_ONLY");
     let admitted = 0;
@@ -259,7 +284,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     expect(await s.violations("s1w_no_such_role")).toEqual(["missing"]);
     const [{ preflight }] = (await s.owner.query(await sql("shared-accounting-slot1-window-preflight.sql"))).rows;
     const report = JSON.parse(preflight);
-    expect(report).toMatchObject({ callIs: "slot1-window candidate (expected after apply)", guardIsRecovery: true, callOwnerIsRunAs: true, cohortWideExtensionPresent: false,
+    expect(report).toMatchObject({ callIs: "slot1-window candidate r2 (expected after apply)", guardIsRecovery: true, callOwnerIsRunAs: true, cohortWideExtensionPresent: false,
       slotWindowObjectsPresent: true, unknownAdmissions: 0, unresolvedDispatches: 0 });
     expect(report.members.map((m: any) => m.slot)).toEqual(["1", "2"]);
     const logins = Object.fromEntries(report.restrictedLogins.map((l: any) => [l.login, l.violations]));

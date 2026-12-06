@@ -10,7 +10,7 @@ fnacl AS (SELECT p.proname,p.proacl::text AS acl FROM pg_proc p JOIN pg_namespac
 SELECT jsonb_pretty(jsonb_build_object(
  'checkedAt',clock_timestamp(),'runAs',current_user,
  'callIsCandidate',(SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.external_alpha_cohort_call(jsonb)'::regprocedure)
-   ='0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752',
+   ='1a206265d805aeed9d8de8775c85a2639f606cf9ccfa03d67a90327ba1636da8',
  'guardIsRecovery',(SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.external_alpha_cohort_guard()'::regprocedure)
    ='cffafe85a62dc4706995d9febe3a36d7725f5b0e4161a30f26cf16d8fbb736be',
  'callExecuteGrantees',(SELECT jsonb_agg(r.rolname ORDER BY r.rolname) FROM pg_roles r WHERE has_function_privilege(r.oid,'public.external_alpha_cohort_call(jsonb)'::regprocedure,'EXECUTE') AND NOT r.rolsuper),

@@ -32,7 +32,8 @@ SELECT jsonb_pretty(jsonb_build_object(
  'callSha256',(SELECT sha FROM shas WHERE proname='external_alpha_cohort_call'),
  'callIs',CASE (SELECT sha FROM shas WHERE proname='external_alpha_cohort_call')
    WHEN '81dd1b5bd5b052e172f3d42297431291dfa509836020128e797dbc8539b890e5' THEN 'chat-only (expected before apply)'
-   WHEN '0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752' THEN 'slot1-window candidate (expected after apply)' ELSE 'UNEXPECTED' END,
+   WHEN '1a206265d805aeed9d8de8775c85a2639f606cf9ccfa03d67a90327ba1636da8' THEN 'slot1-window candidate r2 (expected after apply)'
+   WHEN '0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752' THEN 'slot1-window candidate r1 (status does not record; upgrade with the r2 transition)' ELSE 'UNEXPECTED' END,
  'guardIsRecovery',(SELECT sha FROM shas WHERE proname='external_alpha_cohort_guard')='cffafe85a62dc4706995d9febe3a36d7725f5b0e4161a30f26cf16d8fbb736be',
  'callOwnerIsRunAs',(SELECT pg_get_userbyid(proowner) FROM call_fn)=current_user,
  'cohortWideExtensionPresent',to_regclass('public.external_alpha_cohort_access_extension') IS NOT NULL
