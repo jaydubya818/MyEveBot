@@ -6,7 +6,7 @@ import { defineSchedule } from "eve/schedules";
 import { runOperationsMonitor } from "../../lib/operations.ts";
 
 export default defineSchedule({
-  cron: "*/5 * * * *",
+  cron: "0 * * * *",
   run({ waitUntil }) {
     waitUntil(runOwnerFactoryReconciliation().catch(() => console.error("owner_factory_reconciliation_failed")));
     waitUntil(runExternalAlphaReconciliation().catch(() => console.error("external_alpha_reconciliation_failed")));
