@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS external_alpha_cohort_slot_window (
  owner_id uuid NOT NULL,
  login_role text NOT NULL CHECK(length(login_role) BETWEEN 1 AND 63),
  activated_at timestamptz NOT NULL,
+ duration_seconds integer NOT NULL CHECK(duration_seconds BETWEEN 1 AND 604800),
  opens_at timestamptz NOT NULL,
  closes_at timestamptz NOT NULL,
  approved_by text NOT NULL CHECK(length(btrim(approved_by)) BETWEEN 1 AND 200),
@@ -51,7 +52,7 @@ CREATE TABLE IF NOT EXISTS external_alpha_cohort_slot_window (
  approval_txid bigint NOT NULL,
  FOREIGN KEY(cohort_id,slot) REFERENCES external_alpha_cohort_member(cohort_id,slot),
  FOREIGN KEY(cohort_id,owner_id) REFERENCES external_alpha_cohort_member(cohort_id,owner_id),
- CHECK(closes_at>opens_at AND closes_at<=opens_at+interval '168 hours' AND closes_at>activated_at+interval '120 hours')
+ CHECK(closes_at=opens_at+duration_seconds*interval '1 second' AND closes_at<=opens_at+interval '168 hours' AND closes_at>activated_at+interval '120 hours')
 );
 CREATE TABLE IF NOT EXISTS external_alpha_cohort_slot_window_revocation (
  window_id uuid PRIMARY KEY REFERENCES external_alpha_cohort_slot_window(id),
@@ -85,6 +86,9 @@ CREATE OR REPLACE FUNCTION external_alpha_cohort_slot_login_violations(login tex
    WHERE n.nspname='public' AND p.proname LIKE 'external\_alpha\_%' AND p.proname<>'external_alpha_cohort_call' AND has_function_privilege(l.oid,p.oid,'EXECUTE')
   UNION ALL SELECT 'table:'||c.relname FROM l, pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='public' AND c.relname LIKE 'external\_alpha\_%' AND c.relkind IN('r','p','v','m','f') AND has_table_privilege(l.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  UNION ALL SELECT 'column:'||c.relname FROM l, pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='public' AND c.relname LIKE 'external\_alpha\_%' AND c.relkind IN('r','p','v','m','f')
+   AND NOT has_table_privilege(l.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND has_any_column_privilege(l.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
   UNION ALL SELECT 'schema_create' FROM l WHERE has_schema_privilege(l.oid,'public','CREATE')
   UNION ALL SELECT 'database_create' FROM l WHERE has_database_privilege(l.oid,current_database(),'CREATE')
  ) q
@@ -103,8 +107,10 @@ BEGIN
   RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_LOGIN_NOT_OBSERVED: % observed login(s)', COALESCE(cardinality(seen),0); END IF;
  bad=external_alpha_cohort_slot_login_violations(NEW.login_role);
  IF cardinality(bad)>0 THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_LOGIN_NOT_RESTRICTED: %', array_to_string(bad,','); END IF;
+ IF NEW.duration_seconds IS NULL OR NEW.duration_seconds<1 OR NEW.duration_seconds>604800 THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_OUT_OF_BOUNDS'; END IF;
+ -- closes_at is always derived from the exact requested integer duration; a caller-supplied value is ignored.
  NEW.activated_at=c.activated_at; NEW.opens_at=clock_timestamp(); NEW.approval_txid=txid_current();
- IF NEW.closes_at<=NEW.opens_at OR NEW.closes_at>NEW.opens_at+interval '168 hours' THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_OUT_OF_BOUNDS'; END IF;
+ NEW.closes_at=NEW.opens_at+NEW.duration_seconds*interval '1 second';
  RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS external_alpha_cohort_slot_window_stamp ON external_alpha_cohort_slot_window;
@@ -127,22 +133,24 @@ $$;
 -- The only supported way to open the window. Owner-run (no PUBLIC grant). durationSeconds 1..604800.
 -- Exact replay of the same approvalId returns the recorded row; anything else is refused.
 CREATE OR REPLACE FUNCTION external_alpha_cohort_open_slot_window(p jsonb) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE c external_alpha_cohort%ROWTYPE; w external_alpha_cohort_slot_window%ROWTYPE; d numeric;
+DECLARE c external_alpha_cohort%ROWTYPE; w external_alpha_cohort_slot_window%ROWTYPE; d integer;
 BEGIN
+ -- Bounds first, on every call including replay: a JSON integer 1..604800, nothing else.
+ IF jsonb_typeof(p->'durationSeconds') IS DISTINCT FROM 'number' OR (p->>'durationSeconds') !~ '^[1-9][0-9]{0,5}$'
+  OR (p->>'durationSeconds')::integer>604800 THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_OUT_OF_BOUNDS'; END IF;
+ d=(p->>'durationSeconds')::integer;
  SELECT * INTO STRICT c FROM external_alpha_cohort WHERE id=(p->>'cohortId')::uuid FOR UPDATE;
- d=(p->>'durationSeconds')::numeric;
  SELECT * INTO w FROM external_alpha_cohort_slot_window WHERE id=(p->>'approvalId')::uuid;
  IF FOUND THEN
   IF w.cohort_id IS DISTINCT FROM c.id OR w.slot IS DISTINCT FROM p->>'slot' OR w.owner_id IS DISTINCT FROM (p->>'ownerId')::uuid
    OR w.login_role IS DISTINCT FROM p->>'loginRole' OR w.approved_by IS DISTINCT FROM p->>'approvedBy' OR w.reason IS DISTINCT FROM p->>'reason'
-   OR d IS NULL OR abs(extract(epoch FROM w.closes_at-w.opens_at)-d)>1
+   OR w.duration_seconds IS DISTINCT FROM d
   THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_APPROVAL_REUSED'; END IF;
   RETURN to_jsonb(w)||jsonb_build_object('replayed',true);
  END IF;
- IF d IS NULL OR d<>trunc(d) OR d<1 OR d>604800 THEN RAISE EXCEPTION 'EXTERNAL_ALPHA_SLOT_WINDOW_OUT_OF_BOUNDS'; END IF;
- INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,opens_at,closes_at,approved_by,reason,approval_txid)
- VALUES((p->>'approvalId')::uuid,c.id,p->>'slot',(p->>'ownerId')::uuid,p->>'loginRole',c.activated_at,clock_timestamp(),
-  clock_timestamp()+make_interval(secs=>d::double precision),p->>'approvedBy',p->>'reason',txid_current()) RETURNING * INTO w;
+ INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,duration_seconds,opens_at,closes_at,approved_by,reason,approval_txid)
+ VALUES((p->>'approvalId')::uuid,c.id,p->>'slot',(p->>'ownerId')::uuid,p->>'loginRole',c.activated_at,d,clock_timestamp(),
+  clock_timestamp()+d*interval '1 second',p->>'approvedBy',p->>'reason',txid_current()) RETURNING * INTO w;
  RETURN to_jsonb(w)||jsonb_build_object('replayed',false);
 END $$;
 CREATE OR REPLACE FUNCTION external_alpha_cohort_revoke_slot_window(p jsonb) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$

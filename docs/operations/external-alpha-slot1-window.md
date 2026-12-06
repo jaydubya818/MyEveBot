@@ -27,9 +27,10 @@ To run the tests, point `MYEVE_EXTERNAL_ALPHA_TEST_DATABASE` at a disposable loc
   - no elevated attributes or role memberships;
   - owns nothing;
   - EXECUTE on the entry point only;
-  - no ledger table privileges;
+  - no ledger table privileges, table-level or column-level;
   - no CREATE.
-  - `durationSeconds` must be between 1 and 604800, measured on the server clock.
+  - `durationSeconds` must be a JSON integer from 1 to 604800, checked before anything else (replay included). It is stored exactly, and `closes_at` = `opens_at` + that duration on the server clock, whatever a direct insert supplies.
+  - A replay must match every field exactly, the duration included; no tolerance.
 - **Binding.** Inside the window only that `session_user` is admitted for slot 1. Any other login, including the owner, still sees the original expiry.
 - **Revocation.** `external_alpha_cohort_revoke_slot_window` ends the window immediately and permanently.
 - **Unchanged:**

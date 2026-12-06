@@ -18,7 +18,7 @@ SELECT jsonb_pretty(jsonb_build_object(
  'newFunctionAcls',(SELECT jsonb_object_agg(proname,acl) FROM fnacl),
  'slot1LoginsObserved',(SELECT jsonb_agg(jsonb_build_object('login',s.login_role,'firstSeenAt',s.first_seen_at,'violations',external_alpha_cohort_slot_login_violations(s.login_role)) ORDER BY s.first_seen_at)
    FROM external_alpha_cohort_slot_login_seen s),
- 'window',(SELECT jsonb_build_object('approvalId',w.id,'slot',w.slot,'login',w.login_role,'opensAt',w.opens_at,'closesAt',w.closes_at,
+ 'window',(SELECT jsonb_build_object('approvalId',w.id,'slot',w.slot,'login',w.login_role,'durationSeconds',w.duration_seconds,'opensAt',w.opens_at,'closesAt',w.closes_at,
    'hours',round(extract(epoch FROM w.closes_at-w.opens_at)/3600,4),'revokedAt',w.revoked_at,'effectiveEnd',LEAST(w.closes_at,COALESCE(w.revoked_at,w.closes_at)),
    'open',clock_timestamp()>=w.opens_at AND clock_timestamp()<LEAST(w.closes_at,COALESCE(w.revoked_at,w.closes_at))) FROM w),
  'admissionsSinceWindow',(SELECT jsonb_agg(jsonb_build_object('slot',m.slot,'kind',a.kind,'state',a.state,'count',a.n,'microusd',a.s) ORDER BY m.slot,a.kind,a.state)

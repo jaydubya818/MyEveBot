@@ -21,6 +21,9 @@ violations AS (SELECT l.rolname,COALESCE((SELECT array_agg(v ORDER BY v) FROM (
    WHERE n.nspname='public' AND p.proname LIKE 'external\_alpha\_%' AND p.proname<>'external_alpha_cohort_call' AND has_function_privilege(l.roid,p.oid,'EXECUTE')
   UNION ALL SELECT 'table:'||c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='public' AND c.relname LIKE 'external\_alpha\_%' AND c.relkind IN('r','p','v','m','f') AND has_table_privilege(l.roid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  UNION ALL SELECT 'column:'||c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='public' AND c.relname LIKE 'external\_alpha\_%' AND c.relkind IN('r','p','v','m','f')
+   AND NOT has_table_privilege(l.roid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND has_any_column_privilege(l.roid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
   UNION ALL SELECT 'schema_create' WHERE has_schema_privilege(l.roid,'public','CREATE')
   UNION ALL SELECT 'database_create' WHERE has_database_privilege(l.roid,current_database(),'CREATE')) q),'{}'::text[]) AS violations,
  (SELECT count(*) FROM pg_stat_activity s WHERE s.usename=l.rolname) AS connections_now FROM logins l)

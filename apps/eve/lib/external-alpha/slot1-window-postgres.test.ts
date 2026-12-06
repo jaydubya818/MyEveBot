@@ -9,7 +9,7 @@ import { readAlphaChatUsage } from "./usage.ts";
 import { connection, Env } from "./work-test-fixture.ts";
 
 // Candidate pin (MyEveBot #128 7461208790 / 7461299516). Earlier shared-accounting*.sql files stay byte-identical.
-export const SLOT1_WINDOW_SHA256 = "a8668ccd9279a02790bc6e712be008872e447af9d5d4c1822ef9f4b2c528a410";
+export const SLOT1_WINDOW_SHA256 = "519ddbe88a37d90de3d492da077d17a742d40aad8cfce92f1f2bc8766eee6214";
 const SLOT1_CALL_PROSRC_SHA256 = "0201767827e2f3ce2869d2d0db39dd6be6e32998ea8c15e52dfafe3868358752";
 const CHAT_ONLY_CALL_PROSRC_SHA256 = "81dd1b5bd5b052e172f3d42297431291dfa509836020128e797dbc8539b890e5";
 const WEEK = 604800;
@@ -49,7 +49,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
   async function make() {
     const admin = new pg.Pool({ connectionString: connection }); admin.on("error", () => {});
     const tag = randomUUID().replaceAll("-", "").slice(0, 12), pw = randomUUID().replaceAll("-", "");
-    const names = { owner: `s1w_owner_${tag}`, slot1: `s1w_slot1_${tag}`, slot2: `s1w_slot2_${tag}`, loose: `s1w_loose_${tag}`, member: `s1w_member_${tag}`, elevated: `s1w_elevated_${tag}` };
+    const names = { owner: `s1w_owner_${tag}`, slot1: `s1w_slot1_${tag}`, slot2: `s1w_slot2_${tag}`, loose: `s1w_loose_${tag}`, member: `s1w_member_${tag}`, colonly: `s1w_colonly_${tag}`, elevated: `s1w_elevated_${tag}` };
     const dbName = `ea_s1w_${tag}`, pools: any[] = [];
     cleanups.push(async () => {
       for (const p of pools) await p.end().catch(() => {});
@@ -57,7 +57,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
       for (const n of Object.values(names)) await admin.query(`DROP ROLE IF EXISTS ${n}`);
       await admin.end();
     });
-    for (const n of [names.owner, names.slot1, names.slot2, names.loose, names.member]) await admin.query(`CREATE ROLE ${n} LOGIN PASSWORD '${pw}'`);
+    for (const n of [names.owner, names.slot1, names.slot2, names.loose, names.member, names.colonly]) await admin.query(`CREATE ROLE ${n} LOGIN PASSWORD '${pw}'`);
     await admin.query(`CREATE ROLE ${names.elevated} NOLOGIN CREATEDB`);
     await admin.query(`GRANT ${names.elevated} TO ${names.member}`);
     await admin.query(`CREATE DATABASE ${dbName} OWNER ${names.owner}`);
@@ -66,8 +66,9 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     const asDb = (p: any): Db => ({ query: async (q, v) => (await p.query(q, v)).rows });
     const owner = pool(names.owner), su = pool();
     for (const file of base) await owner.query(await sql(file));
-    await owner.query(`GRANT EXECUTE ON FUNCTION external_alpha_cohort_call(jsonb) TO ${names.slot1},${names.slot2},${names.loose},${names.member}`);
+    await owner.query(`GRANT EXECUTE ON FUNCTION external_alpha_cohort_call(jsonb) TO ${names.slot1},${names.slot2},${names.loose},${names.member},${names.colonly}`);
     await owner.query(`GRANT SELECT ON external_alpha_cohort_admission TO ${names.loose}`);
+    await owner.query(`GRANT SELECT (id) ON external_alpha_cohort_admission TO ${names.colonly}`); // column-only right
     const cohortId = randomUUID();
     const a = await Env.create(true, { cohortId }); cleanups.push(() => a.close());
     const b = await Env.create(true, { cohortId, slot: "2", repository: a.policy.repository.slice(0, -1) + "2" }); cleanups.push(() => b.close());
@@ -80,7 +81,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
       await e.pool.query("INSERT INTO external_alpha_chat_only(owner_id,policy_sha256) VALUES($1,$2)", [e.owner, digest(e.policy)]);
     }
     await owner.query("UPDATE external_alpha_cohort SET activated_at=clock_timestamp()");
-    const ledger = { owner: asDb(owner), slot1: asDb(pool(names.slot1)), slot2: asDb(pool(names.slot2)), loose: asDb(pool(names.loose)), member: asDb(pool(names.member)) };
+    const ledger = { owner: asDb(owner), slot1: asDb(pool(names.slot1)), slot2: asDb(pool(names.slot2)), loose: asDb(pool(names.loose)), member: asDb(pool(names.member)), colonly: asDb(pool(names.colonly)) };
     a.db.externalAlphaAccounting = new SharedAlphaAccounting(ledger.slot1, token["1"]);
     b.db.externalAlphaAccounting = new SharedAlphaAccounting(ledger.slot2, token["2"]);
     const budget = (e: Env) => new ExternalAlphaAllowance(e.db, e.policy);
@@ -146,10 +147,10 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     expect(await s.centralCount()).toBe(n0);
     expect(await s.violations(s.names.slot1)).toEqual([]);
     for (const over of [{ loginRole: s.names.slot2 }, { loginRole: s.names.owner }, { slot: "2", ownerId: s.b.owner, loginRole: s.names.slot2 },
-      { ownerId: s.b.owner }, { durationSeconds: WEEK + 1 }, { durationSeconds: 0 }, { durationSeconds: 1.5 }, { durationSeconds: null }, { reason: "short" }])
+      { ownerId: s.b.owner }, { durationSeconds: WEEK + 1 }, { durationSeconds: 0 }, { durationSeconds: 1.5 }, { durationSeconds: null }, { durationSeconds: "604800" }, { durationSeconds: 604800.5 }, { reason: "short" }])
       await expect(s.open(over)).rejects.toThrow(/EXTERNAL_ALPHA_SLOT_WINDOW_|check constraint/);
-    await expect(s.owner.query(`INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,opens_at,closes_at,approved_by,reason,approval_txid)
-      SELECT $1,$2,'1',$3,$4,now(),now(),clock_timestamp()+interval '168 hours 2 seconds','jay',$5,0`, [randomUUID(), s.cohortId, s.a.owner, s.names.slot1, REASON])).rejects.toThrow(/OUT_OF_BOUNDS|check constraint/);
+    await expect(s.owner.query(`INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,duration_seconds,opens_at,closes_at,approved_by,reason,approval_txid)
+      SELECT $1,$2,'1',$3,$4,now(),604801,now(),clock_timestamp()+interval '1 hour','jay',$5,0`, [randomUUID(), s.cohortId, s.a.owner, s.names.slot1, REASON])).rejects.toThrow(/OUT_OF_BOUNDS|check constraint/);
     expect(await s.windows()).toBe(0);
   }, 120000);
 
@@ -162,11 +163,13 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     expect(await s.centralCount()).toBe(n0);
     const approvalId = randomUUID(), w = await s.open({ approvalId });
     expect(w).toMatchObject({ replayed: false, id: approvalId, slot: "1", login_role: s.names.slot1 });
-    const hours = (Date.parse(w.closes_at) - Date.parse(w.opens_at)) / 3600000;
-    expect(hours).toBeLessThanOrEqual(168); expect(hours).toBeGreaterThan(167.99);
+    expect([w.duration_seconds, Date.parse(w.closes_at) - Date.parse(w.opens_at)]).toEqual([WEEK, WEEK * 1000]);
+    expect((await s.owner.query("SELECT extract(epoch FROM closes_at-opens_at)::numeric AS e FROM external_alpha_cohort_slot_window")).rows[0].e).toBe("604800.000000");
     expect(await s.open({ approvalId })).toMatchObject({ replayed: true, id: approvalId, closes_at: w.closes_at });
     await expect(s.open({ approvalId, reason: "a different reason for the same id" })).rejects.toThrow("APPROVAL_REUSED");
-    await expect(s.open({ approvalId, durationSeconds: 3600 })).rejects.toThrow("APPROVAL_REUSED");
+    await expect(s.open({ approvalId, durationSeconds: WEEK - 1 })).rejects.toThrow("APPROVAL_REUSED"); // exact, no tolerance
+    for (const durationSeconds of [1.5, WEEK + 1, 0, "604800", null]) // bounds are checked before replay
+      await expect(s.open({ approvalId, durationSeconds })).rejects.toThrow("OUT_OF_BOUNDS");
     await expect(s.open()).rejects.toThrow("ALREADY_USED");
     await expect(s.open({ durationSeconds: 60 })).rejects.toThrow("ALREADY_USED");
     const end = Math.min(Date.parse(w.closes_at), Date.parse(local.accessUntil));
@@ -206,10 +209,12 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
 
   it("closes by itself at closes_at and no admission outlives it", async () => {
     const s = await make(); await s.apply(); await s.reconcile(s.a, s.ledger.slot1, s.token["1"]); await s.localOpen(s.a);
-    const w = await s.open({ durationSeconds: 4 });
+    const [w] = (await s.owner.query(`INSERT INTO external_alpha_cohort_slot_window(id,cohort_id,slot,owner_id,login_role,activated_at,duration_seconds,opens_at,closes_at,approved_by,reason,approval_txid)
+      SELECT $1,$2,'1',$3,$4,now(),4,now(),clock_timestamp()+interval '10 days','jay',$5,0 RETURNING *`, [randomUUID(), s.cohortId, s.a.owner, s.names.slot1, REASON])).rows;
+    expect(w.closes_at.getTime() - w.opens_at.getTime()).toBe(4000); // derived from the integer duration, never the supplied closes_at
     const allowance = await s.chat(s.a);
-    expect(Date.parse(allowance.deadline)).toBeLessThanOrEqual(Date.parse(w.closes_at));
-    await new Promise(r => setTimeout(r, Math.max(0, Date.parse(w.closes_at) - Date.now()) + 750));
+    expect(Date.parse(allowance.deadline)).toBeLessThanOrEqual(w.closes_at.getTime());
+    await new Promise(r => setTimeout(r, Math.max(0, w.closes_at.getTime() - Date.now()) + 750));
     await expect(s.chat(s.a)).rejects.toThrow("SHARED_FENCED");
     expect((await readAlphaChatUsage(s.a.db, s.a.policy)).state).toBe("expired");
     await expect(s.open()).rejects.toThrow("ALREADY_USED");
@@ -230,6 +235,18 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
     expect(await s.history()).toBe(h0);
   }, 120000);
 
+  it("refuses a login whose only ledger right is column-level, and the preflight reports it", async () => {
+    const s = await make(); await s.apply();
+    await s.reconcile(s.a, s.ledger.colonly, s.token["1"]);
+    expect(await s.seen()).toEqual([{ slot: "1", login_role: s.names.colonly }]);
+    expect(await s.violations(s.names.colonly)).toEqual(["column:external_alpha_cohort_admission"]);
+    await expect(s.open({ loginRole: s.names.colonly })).rejects.toThrow("LOGIN_NOT_RESTRICTED: column:external_alpha_cohort_admission");
+    const [{ preflight }] = (await s.owner.query(await sql("shared-accounting-slot1-window-preflight.sql"))).rows;
+    const logins = Object.fromEntries(JSON.parse(preflight).restrictedLogins.map((l: any) => [l.login, l.violations]));
+    expect(logins[s.names.colonly]).toEqual(["column:external_alpha_cohort_admission"]);
+    expect(await s.windows()).toBe(0);
+  }, 120000);
+
   it("refuses ambiguous or over-privileged logins, keeps new rows append-only and owner-only, and the read-only preflight agrees", async () => {
     const s = await make(); await s.apply();
     await s.reconcile(s.a, s.ledger.loose, s.token["1"]);
@@ -246,7 +263,7 @@ describe.skipIf(!connection)("one Tester 1 window on the shared ledger (slot 1 o
       slotWindowObjectsPresent: true, unknownAdmissions: 0, unresolvedDispatches: 0 });
     expect(report.members.map((m: any) => m.slot)).toEqual(["1", "2"]);
     const logins = Object.fromEntries(report.restrictedLogins.map((l: any) => [l.login, l.violations]));
-    expect(Object.keys(logins).sort()).toEqual([s.names.loose, s.names.member, s.names.slot1, s.names.slot2].sort());
+    expect(Object.keys(logins).sort()).toEqual([s.names.colonly, s.names.loose, s.names.member, s.names.slot1, s.names.slot2].sort());
     for (const login of Object.keys(logins)) expect(logins[login]).toEqual(await s.violations(login));
     const [{ readback }] = (await s.owner.query(await sql("shared-accounting-slot1-window-readback.sql"))).rows;
     expect(JSON.parse(readback)).toMatchObject({ callIsCandidate: true, guardIsRecovery: true, window: null });
