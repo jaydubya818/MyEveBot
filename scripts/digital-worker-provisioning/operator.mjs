@@ -54,7 +54,8 @@ export async function databaseIsolation({ runtimeUrlFile, identity, runtimeRole,
     const other = new URL(await secretFile(file));
     requireThat(databaseIdentity(own.href) !== databaseIdentity(other.href), 'DATABASE_BOUNDARIES_REQUIRED');
     other.username = own.username; other.password = own.password;
-    const cross = new pg.Client({ connectionString: other.href, connectionTimeoutMillis: 10000 });
+    // A Neon database-level denial (42501) can take 15-30 s to return; a timeout is never counted as a denial.
+    const cross = new pg.Client({ connectionString: other.href, connectionTimeoutMillis: 60000 });
     let denied = false;
     try { await cross.connect(); }
     catch (error) { denied = ['42501', '28P01', '28000'].includes(error.code); }
