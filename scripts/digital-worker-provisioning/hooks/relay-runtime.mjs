@@ -2,7 +2,17 @@ import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readJson, verifySource, exists } from './common.mjs';
 import { secretFile } from '../postgres.mjs';
-import { requireThat } from '../workflow.mjs';
+import { requireThat, hash } from '../workflow.mjs';
+
+/** Deterministic Relay identities. Generation 1 is the original derivation (unchanged). A renewal generation (>= 2) derives a NEW
+ * workload and bootstrap only: Relay never extends a workload, so renewal issues the next one; account/agent/client/task are stable. */
+export function relayIdentities(scope, installationId, agentId, generation = 1) {
+  requireThat(Number.isSafeInteger(generation) && generation >= 1, 'RELAY_WORKLOAD_GENERATION_INVALID');
+  const stable = prefix => prefix + '_' + hash([scope, prefix]).slice(0, 32);
+  const next = prefix => generation === 1 ? stable(prefix) : prefix + '_' + hash([scope, prefix, generation]).slice(0, 32);
+  return { installationId, ownerScope: scope, accountId: stable('acct'), principalId: stable('prn'), userId: stable('usr'), runtimeClientId: stable('rtc'),
+    agentId, taskId: stable('tsk'), workloadId: next('wkl'), bootstrapId: next('wbs') };
+}
 
 /** Re-sign only an existing ACTIVE workload's original claims after response loss. No new scope, row, key or lifetime. */
 export async function recoverWorkloadToken({ workload: w, expected, authorizedUntil, issuer, signer, canonicalJson }) {

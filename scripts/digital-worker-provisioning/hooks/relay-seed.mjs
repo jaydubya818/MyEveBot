@@ -5,7 +5,7 @@ import { hash, requireThat } from '../workflow.mjs';
 import { privateJson } from '../store.mjs';
 import { readJson, exists } from './common.mjs';
 import { secretFile } from '../postgres.mjs';
-import { relayRuntime, recoverWorkloadToken } from './relay-runtime.mjs';
+import { relayRuntime, recoverWorkloadToken, relayIdentities } from './relay-runtime.mjs';
 
 // Same schema/crypto/audit/Passport path as hosted-relay/seed.mts. Stable IDs and prewritten bootstrap material replace destructive refresh/reset.
 const config = await readJson(process.argv[2]), m = config.manifest, cfg = config.relay;
@@ -20,12 +20,15 @@ const { exchangeWorkloadBootstrap } = await load('lib/v2/leases.ts');
 const { canonicalJson } = await load('lib/v2/contracts/canonical.ts');
 const { purposeSigner } = await load('lib/v2/evidence/signing-provider.ts');
 const { and, eq, isNull } = createRequire(cfg.repository + '/package.json')('drizzle-orm');
-const scope = `myeve.hosted:${m.installationId}:${m.ownerId}`, stable = prefix => prefix + '_' + hash([scope, prefix]).slice(0, 32);
+const scope = `myeve.hosted:${m.installationId}:${m.ownerId}`;
 requireThat(cfg.allowInitialization === true && Date.parse(cfg.authorizedUntil) > Date.now(), 'RELAY_INITIALIZATION_NOT_AUTHORIZED');
+// Renewal (MyEveBot #128): generation >= 2 issues the next workload; it needs its own key, bootstrap secret and record (never reused).
+const generation = cfg.workloadGeneration ?? 1;
+requireThat(generation === 1 || (cfg.allowPassportRenewal === true && ![cfg.workloadKeyFile, cfg.bootstrapSecretFile, cfg.bootstrapRecordFile].some(f => /\/(relay-workload\.ed25519\.pem|relay-bootstrap-secret|bootstrap\.json)$/.test(f))),
+  'RELAY_RENEWAL_MATERIAL_REQUIRED');
 const credential = await secretFile(config.environment.files.relayCredential), bootstrapSecret = await secretFile(cfg.bootstrapSecretFile);
 const key = createPrivateKey(await secretFile(cfg.workloadKeyFile)), publicKey = createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
-const ids = { installationId: m.installationId, ownerScope: scope, accountId: stable('acct'), principalId: stable('prn'), userId: stable('usr'), runtimeClientId: stable('rtc'),
-  agentId: m.resources.relayAgent, taskId: stable('tsk'), workloadId: stable('wkl'), bootstrapId: stable('wbs') };
+const ids = relayIdentities(scope, m.installationId, m.resources.relayAgent, generation);
 if (await exists(cfg.bootstrapRecordFile)) requireThat(hash(await readJson(cfg.bootstrapRecordFile)) === hash(ids), 'RELAY_BOOTSTRAP_BINDING_CHANGED');
 else await privateJson(cfg.bootstrapRecordFile, ids); // durable before any external effect; contains no credential values
 await migrateDatabase();
@@ -61,9 +64,11 @@ try {
   if (policy) requireThat(hash(policy.rules) === hash(rules), 'RELAY_POLICY_CONFLICT');
   else await publishRelaySafetyPolicy({ name: policyName, rules }, signer);
   const passports = await database.select().from(schema.agentPassports).where(and(eq(schema.agentPassports.accountId, ids.accountId), eq(schema.agentPassports.agentId, ids.agentId)));
-  if (passports.length) requireThat(passports.some(p => p.status === 'ACTIVE' && !p.revokedAt && Date.parse(p.expiresAt) === Date.parse(cfg.authorizedUntil) &&
-    hash(p.payload?.capabilityEligibility) === hash(capabilities.map(name => ({ name, version: '1.0' }))) && hash(p.payload?.policyReferences) === hash([policyName])), 'RELAY_EXISTING_PASSPORT_INACTIVE');
-  else await issueAgentPassport({ accountId: ids.accountId, agentId: ids.agentId, ownerPrincipalId: ids.principalId, policy: { trustTier: 'HIGH_ASSURANCE',
+  const current = passports.some(p => p.status === 'ACTIVE' && !p.revokedAt && Date.parse(p.expiresAt) === Date.parse(cfg.authorizedUntil) &&
+    hash(p.payload?.capabilityEligibility) === hash(capabilities.map(name => ({ name, version: '1.0' }))) && hash(p.payload?.policyReferences) === hash([policyName]));
+  // Renewal re-issues the same Passport (same eligibility/policy) to the authorized window, as the owner's seed-refresh does; never wider.
+  if (passports.length) requireThat(current || cfg.allowPassportRenewal === true, 'RELAY_EXISTING_PASSPORT_INACTIVE');
+  if (!current) await issueAgentPassport({ accountId: ids.accountId, agentId: ids.agentId, ownerPrincipalId: ids.principalId, policy: { trustTier: 'HIGH_ASSURANCE',
     capabilityEligibility: capabilities.map(name => ({ name, version: '1.0' })), policyReferences: [policyName], budgetReferences: [],
     allowedEnvironments: { providerIds: ['relay-managed'], minimumAssurance: 'managed-equivalent' }, dataAccess: [], expiresAt: cfg.authorizedUntil } }, signer);
   const thumbprint = 'sha256:' + hash(createPublicKey(publicKey).export({ type: 'spki', format: 'der' }));

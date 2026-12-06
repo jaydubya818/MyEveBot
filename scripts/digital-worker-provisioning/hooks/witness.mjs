@@ -79,9 +79,14 @@ export function witnessHook(config, deps = {}) {
       return r === 'MATCH' ? receipt(m, { witnessDatabase: m.resources.witnessDatabase, enrollmentId: e.enrollmentId, installationDigest: e.installationDigest,
         expiresAt: e.expiresAt, head: s.head }) : r === 'MISSING' ? { status: 'MISSING' } : r;
     },
-    /** Check-then-act, resumable after an interruption at any point; never updates or deletes a witness or app row. */
-    async ensure() {
+    /** Check-then-act, resumable after an interruption at any point; never updates or deletes a witness or app row.
+     * `head` (renewal only): seed the replacement store with the exact head the app will hold after an already computed, not yet
+     * committed re-date of its capability evidence (same epoch/scope). Readback then proves the store holds exactly that head. */
+    async ensure({ head: planned } = {}) {
       const e = await expected();
+      if (planned) requireThat(planned.schema === 'capability-control.recovery-head.v1' && planned.epoch === e.epoch && planned.ownerId === scope.ownerId &&
+        planned.organizationId === scope.organizationId && planned.installationId === scope.installationId && Number.isSafeInteger(planned.revision) && planned.revision >= 1 &&
+        /^[a-f0-9]{64}$/.test(planned.digest), 'WITNESS_PLANNED_HEAD_INVALID');
       const w = await connect(await secretFile(cfg.adminUrlFile));
       try {
         requireThat(databaseIdentity(await secretFile(cfg.adminUrlFile)) === m.resources.witnessDatabase, 'WITNESS_ADMIN_TARGET_REQUIRED');
@@ -96,6 +101,11 @@ export function witnessHook(config, deps = {}) {
           catch (error) { await a.query('ROLLBACK').catch(() => {}); throw error; } finally { await a.end(); }
           s = await appState(e);
         }
+        if (planned) {
+          requireThat(s.epochs.length === 1 && planned.revision === s.head.revision, 'WITNESS_PLANNED_HEAD_INVALID');
+          s = { ...s, head: planned };
+        }
+        if (before.head.length) requireThat(Number(before.head[0].revision) === s.head.revision && before.head[0].digest === s.head.digest, 'WITNESS_HEAD_DRIFT');
         if (!before.enrollment.length) {
           await w.query('BEGIN');
           try {

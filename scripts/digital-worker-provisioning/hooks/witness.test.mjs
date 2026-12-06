@@ -114,3 +114,41 @@ test('refuses an expired or over-authorized qualification and an over-privileged
   await assert.rejects(f.hook().ensure(), /WITNESS_RUNTIME_ROLE_NOT_RESTRICTED/);
   assert.deepEqual([await f.counts(), await f.appRows()], [{ e: 0, h: 0 }, []]);
 });
+test('renewal with a planned head: the one replacement store is seeded with the exact head of the not-yet-committed re-date', async t => {
+  const f = await fixture(t);
+  await f.run(f.dbs[0], 'CREATE TABLE capability_control.evidence(installation_id text, owner_id text, expires_at timestamptz)');
+  await f.run(f.dbs[0], "INSERT INTO capability_control.evidence VALUES('tester-1',$1,'2026-12-12T21:38:18Z')", [f.scopeOwner]);
+  const recovery = { assertRecoveryHead: RW.assertRecoveryHead,
+    recoveryHead: async (c, scope, w) => { const rows = (await c.query('SELECT epoch FROM capability_control.recovery_enrollments ORDER BY 1')).rows,
+      ev = (await c.query('SELECT expires_at FROM capability_control.evidence')).rows.map(r => r.expires_at.toISOString());
+      const [s] = (await c.query('SELECT revision FROM capability_control.owner_state WHERE installation_id=$1 AND owner_id=$2', [scope.installationId, scope.ownerId])).rows;
+      return { schema: 'capability-control.recovery-head.v1', ...scope, epoch: w.epoch, revision: Number(s.revision), digest: sha([rows, ev]) }; } };
+  const hook = c => witnessHook(c, { recovery, canonical: async () => ({ installationDigest: DIGEST }) });
+  await hook(f.config).ensure();
+  const before = (await hook(f.config).inspect()).evidence.head;
+  const renewed = structuredClone(f.config);
+  renewed.manifest.resources.witnessDatabase = databaseIdentity(f.url(f.dbs[2]));
+  renewed.environment.files = { ...f.files, witnessRuntimeUrl: f.file('wrt2', f.url(f.dbs[2], f.role, f.pw)), witnessEnrollment: f.file('weid2', 'tester-1-witness-b'),
+    witnessQualificationDigest: f.file('wq2', sha('qualification-b')) };
+  renewed.capability.authorizedUntil = new Date(Date.now() + 10 * 86400e3).toISOString();
+  renewed.witness = { adminUrlFile: f.file('wadmin2', f.url(f.dbs[2])), qualificationFile: f.file('qual2', JSON.stringify({ installationId: 'tester-1', expiresAt: renewed.capability.authorizedUntil })) };
+  // Predict inside a rolled-back transaction, exactly as the renewal does.
+  const c = new pg.Client({ connectionString: f.url(f.dbs[0]) }); await c.connect();
+  const scope = { ownerId: f.scopeOwner, organizationId: 'org-fixture', installationId: 'tester-1' }, w = { epoch: 'witness-tester-1-epoch' };
+  let planned;
+  try { await c.query('BEGIN'); await c.query("UPDATE capability_control.evidence SET expires_at='2026-12-21T00:00:00Z'"); planned = await recovery.recoveryHead(c, scope, w); await c.query('ROLLBACK'); }
+  finally { await c.end(); }
+  assert.notEqual(planned.digest, before.digest); assert.equal(planned.revision, before.revision);
+  await assert.rejects(hook(renewed).ensure({ head: { ...planned, epoch: 'other' } }), /WITNESS_PLANNED_HEAD_INVALID/);
+  await assert.rejects(hook(renewed).ensure({ head: { ...planned, revision: planned.revision + 1 } }), /WITNESS_PLANNED_HEAD_INVALID/);
+  assert.deepEqual(await f.counts(f.dbs[2]), { e: 0, h: 0 });
+  await hook(renewed).ensure({ head: planned });
+  assert.deepEqual((await f.run(f.dbs[2], 'SELECT revision::int r, digest FROM capability_witness.heads'))[0], { r: planned.revision, digest: planned.digest });
+  await assert.rejects(hook(renewed).inspect(), /WITNESS_DRIFT/); // the app has not been re-dated yet: fail closed
+  await hook(renewed).ensure({ head: planned }); // resume is a no-op
+  await f.run(f.dbs[0], "UPDATE capability_control.evidence SET expires_at='2026-12-21T00:00:00Z'");
+  assert.equal((await hook(renewed).inspect()).status, 'MATCH');
+  await assert.rejects(hook(f.config).inspect(), /WITNESS_DRIFT/); // the retained old store still holds the old head, unchanged
+  await hook(renewed).ensure(); // after the re-date a plain resume is a read-only no-op
+  assert.deepEqual(await f.counts(f.dbs[2]), { e: 1, h: 1 });
+});
