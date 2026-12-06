@@ -44,7 +44,7 @@ test("operations monitoring is wired through a guarded API, hook, schedule, and 
   assert.match(route, /requireWebAuth/);
   assert.match(hook, /"turn.failed"/);
   assert.match(hook, /ARTIFACT_FAILURE/);
-  assert.match(schedule, /\*\/5 \* \* \* \*/);
+  assert.match(schedule, /cron: "0 \* \* \* \*"/);
   assert.match(canary, /api\/goals/);
   assert.match(canary, /api\/task-runs/);
   assert.match(canary, /api\/automations/);
