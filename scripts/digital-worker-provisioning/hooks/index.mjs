@@ -7,6 +7,7 @@ import { readJson, readEnvironment, receipt, exists, http } from './common.mjs';
 import { relayHook } from './relay.mjs';
 import { missionControlHook } from './missioncontrol.mjs';
 import { capabilityHook } from './capability.mjs';
+import { witnessHook } from './witness.mjs';
 import { factoryHook, macClient } from './mac.mjs';
 import { publicationHooks, vercelClient, deploymentSourceSha } from './publication.mjs';
 import { inspectArtifacts, ensureArtifacts } from './generation.mjs';
@@ -15,6 +16,8 @@ import { inspectArtifacts, ensureArtifacts } from './generation.mjs';
 export async function createInstallationHooks(config) {
   const m = config.manifest;
   const relay = relayHook(config), mc = missionControlHook(config), capability = capabilityHook(config), factory = factoryHook(config), publication = publicationHooks(config);
+  // MyEveBot #128: a TESTER's recovery witness is enrolled from the canonical installed policy inside the same capability step.
+  const witness = m.role === 'TESTER' && config.witness ? witnessHook(config) : null;
   async function readExistingIdentity() {
     const env = await readEnvironment(config.existingEnvironmentFile), policy = env.MYEVE_EXTERNAL_ALPHA_POLICY ? JSON.parse(env.MYEVE_EXTERNAL_ALPHA_POLICY) : null;
     const projectId = env.VERCEL_PROJECT_ID ?? policy?.projectId;
@@ -25,9 +28,11 @@ export async function createInstallationHooks(config) {
   const missioncontrol = {
     async inspect() {
       const a = await mc.inspect(); if (a.status !== 'MATCH') return a;
-      const b = await capability.inspect(); return b.status === 'MATCH' ? receipt(m, { missioncontrol: a.evidence, capability: b.evidence }) : b;
+      const b = await capability.inspect(); if (b.status !== 'MATCH') return b;
+      const w = witness ? await witness.inspect() : null; if (w && w.status !== 'MATCH') return w;
+      return receipt(m, { missioncontrol: a.evidence, capability: b.evidence, ...(w ? { witness: w.evidence } : {}) });
     },
-    async ensure(ctx) { await mc.ensure(ctx); await capability.ensure(ctx); },
+    async ensure(ctx) { await mc.ensure(ctx); await capability.ensure(ctx); if (witness) await witness.ensure(ctx); },
   };
   const myapps = {
     async inspect() {
