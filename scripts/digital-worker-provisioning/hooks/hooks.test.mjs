@@ -84,7 +84,7 @@ test('publication keeps existing protected types, never deletes a row, resumes a
   const root = await mkdtemp(join(tmpdir(), 'myeve-publication-types-'));
   try {
     await mkdir(join(root, '.vercel')); await writeFile(join(root, '.vercel/project.json'), JSON.stringify({ projectId: 'project', orgId: 'team' }), { mode: 0o600 });
-    await writeFile(join(root, 'previous.env'), 'OWNER=person\n', { mode: 0o600 });
+    await writeFile(join(root, 'previous.env'), 'OWNER=person\nDB=postgres://old\n', { mode: 0o600 });
     const manifest = { installationId: 'tester-1', ownerId: 'person', projectId: 'project', origin: 'https://tester.example.com', sourceSha: 'a'.repeat(40), rollbackDeploymentId: 'old' };
     const config = { manifest, stateDirectory: root, publication: { directory: root, teamId: 'team', previousEnvironmentFile: join(root, 'previous.env'), currentSourceSha: manifest.sourceSha,
       sourceAttestations: { old: { sourceSha: manifest.sourceSha, evidenceRef: 'operator reviewed original CLI archive' } } } };
@@ -92,7 +92,10 @@ test('publication keeps existing protected types, never deletes a row, resumes a
       { id: 'db', key: 'DB', value: 'postgres://old', type: 'encrypted', target: ['production'] }, { id: 'preview-db', key: 'DB', value: 'postgres://preview', type: 'encrypted', target: ['preview'] },
       { id: 'other', key: 'OTHER', value: 'keep', type: 'plain', target: ['production'] }];
     let alias = 'old', writes = 0, removes = 0, builds = 0;
-    const client = { list: async () => structuredClone(rows),
+    let gets = 0;
+    // Like Vercel: the list returns encrypted rows undecrypted; the single-variable endpoint decrypts one row.
+    const client = { list: async () => rows.map(r => r.type === 'encrypted' ? { ...structuredClone(r), value: 'ciphertext', decrypted: false } : structuredClone(r)),
+      get: async (_, id) => { gets++; return structuredClone(rows.find(r => r.id === id)); },
       // Like Vercel: an upsert may change a value but never converts an existing row between sensitive and plain/encrypted.
       upsert: async (_, entries) => { writes++; for (const e of entries) { const i = rows.findIndex(r => r.key === e.key && r.target.includes('production'));
         if (i >= 0 && rows[i].type !== e.type) throw Error('cannot convert type in place'); const row = { ...(i >= 0 ? rows[i] : { id: e.key }), ...e }; if (i >= 0) rows[i] = row; else rows.push(row); } },
@@ -109,6 +112,11 @@ test('publication keeps existing protected types, never deletes a row, resumes a
     assert.deepEqual(prod(), [['DB', 'encrypted'], ['OTHER', 'plain'], ['OWNER', 'sensitive']]);
     assert.equal(rows.find(r => r.key === 'DB' && r.target.includes('production')).value, 'postgres://new');
     assert.equal(rows.find(r => r.target.includes('preview')).value, 'postgres://preview'); assert.equal(rows.find(r => r.key === 'OTHER').value, 'keep');
+    assert(gets > 0);                                                                      // the encrypted value was read back, not assumed
+    const written = writes;
+    rows.find(r => r.key === 'OWNER').target = ['production', 'preview'];                  // rollback first rechecks the approved singleton production scope
+    await assert.rejects(hooks.rollbackConfiguration(), /MULTI_ENVIRONMENT_VALUE_REQUIRES_REVIEW/); assert.equal(writes, written); assert.equal(removes, 0);
+    rows.find(r => r.key === 'OWNER').target = ['production'];
     await hooks.rollbackConfiguration(); assert.equal(await hooks.rollbackReadback(), true); assert.equal(removes, 0);
     assert.deepEqual(prod(), [['DB', 'encrypted'], ['OTHER', 'plain'], ['OWNER', 'sensitive']]);
     assert.equal(rows.find(r => r.key === 'DB' && r.target.includes('production')).value, 'postgres://old');

@@ -30,6 +30,7 @@ export function vercelClient(config, fetcher = fetch) {
   }
   return {
     async list(project) { return (await call(`/v10/projects/${encodeURIComponent(project)}/env?decrypt=true`)).envs; },
+    async get(project, id) { return call(`/v1/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(id)}`); },
     async upsert(project, entries) { return call(`/v10/projects/${encodeURIComponent(project)}/env?upsert=true`, 'POST', entries); },
     async remove(project, id) { return call(`/v9/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(id)}`, 'DELETE'); },
     async alias(origin) { return call('/v4/aliases/' + encodeURIComponent(new URL(origin).hostname)); },
@@ -72,12 +73,15 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
     requireThat(source === m.sourceSha && cfg.currentSourceSha === m.sourceSha, 'VERCEL_CURRENT_SOURCE_MISMATCH');
     return d;
   }
+  // The list endpoint can return an encrypted (non-sensitive) row undecrypted; read that row's value through Vercel's single-variable endpoint.
+  const valueOf = async row => row.type !== 'sensitive' && row.decrypted === false ? (await client.get(m.projectId, row.id))?.value : row.value;
   async function matches(entries) {
     const rows = production(await client.list(m.projectId));
-    return effective(entries, rows).every(e => {
+    for (const e of effective(entries, rows)) {
       const found = rows.filter(r => r.key === e.key);
-      return found.length === 1 && found[0].type === e.type && (found[0].value === e.value || (e.type === 'sensitive' && found[0].comment === marker(entries)));
-    });
+      if (!(found.length === 1 && found[0].type === e.type && (await valueOf(found[0]) === e.value || (e.type === 'sensitive' && found[0].comment === marker(entries))))) return false;
+    }
+    return true;
   }
   return {
     async publishEnvironment({ entries }) {
@@ -120,6 +124,10 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
     async rollbackConfiguration() {
       await linkedProject(); const b = await readJson(backupFile);
       requireThat(b.binding === hash(m) && b.deploymentId === m.rollbackDeploymentId, 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
+      // Before any change: every affected production row must still have only the approved singleton, production-only scope.
+      const scoped = production(await client.list(m.projectId));
+      for (const e of b.entries) requireThat(scoped.filter(r => r.key === e.key).length <= 1 && scoped.filter(r => r.key === e.key).every(r =>
+        Array.isArray(r.target) && r.target.length === 1 && !r.customEnvironmentIds?.length), 'MULTI_ENVIRONMENT_VALUE_REQUIRES_REVIEW');
       const restore = b.entries.filter(e => !e.absent).map(e => ({ ...e, comment: rollbackMarker(b) }));
       if (restore.length) await client.upsert(m.projectId, restore);
       for (const e of b.entries.filter(e => e.absent)) {
@@ -131,11 +139,13 @@ export function publicationHooks(config, client = vercelClient(config.publicatio
     async rollbackReadback() {
       const a = await client.alias(m.origin), b = await readJson(backupFile), rows = production(await client.list(m.projectId));
       requireThat(b.binding === hash(m), 'ENVIRONMENT_BACKUP_BINDING_CHANGED');
-      return a.projectId === m.projectId && a.deploymentId === m.rollbackDeploymentId && b.entries.every(e => {
+      if (a.projectId !== m.projectId || a.deploymentId !== m.rollbackDeploymentId) return false;
+      for (const e of b.entries) {
         const found = rows.filter(r => r.key === e.key);
-        return e.absent ? found.length === 0 : found.length === 1 && found[0].type === e.type &&
-          (found[0].value === e.value || (e.type === 'sensitive' && found[0].comment === rollbackMarker(b)));
-      });
+        if (!(e.absent ? found.length === 0 : found.length === 1 && found[0].type === e.type &&
+          (await valueOf(found[0]) === e.value || (e.type === 'sensitive' && found[0].comment === rollbackMarker(b))))) return false;
+      }
+      return true;
     },
   };
 }
