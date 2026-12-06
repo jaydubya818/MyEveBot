@@ -257,8 +257,9 @@ async function factoryPhase() {
   if (statSync(factsFile).mtimeMs < statSync(file).mtimeMs) sh('launchctl', ['kickstart', '-k', launchd('com.myeve.pb.factory-host.tester-1')]);
   await waitFor(async () => (await (await fetch('http://127.0.0.1:8793/api/health')).json()).status === 'ok' && statSync(factsFile).mtimeMs >= statSync(file).mtimeMs,
     'FACTORY_RESTART_READBACK_REQUIRED');
-  const facts = rj(factsFile).factory, old = before.generation.qualification.spendReview;
-  requireThat(facts.sourceDigest === old.sourceDigest && facts.factoryVersion !== old.factoryVersion, 'FACTORY_RESTART_FACTS_UNEXPECTED');
+  // The price card is published in the host facts (provider.price); it is not part of the Factory configuration digest.
+  const published = rj(factsFile), facts = published.factory, old = before.generation.qualification.spendReview;
+  requireThat(facts.sourceDigest === old.sourceDigest && hash(published.provider?.price) === hash(card), 'FACTORY_RESTART_FACTS_UNEXPECTED');
   return note('factory', { price: { revision: card.revision, validUntil: card.validUntil }, sourceDigest: facts.sourceDigest, configurationDigest: facts.configurationDigest,
     factoryVersion: facts.factoryVersion, previousFactoryVersion: old.factoryVersion });
 }
