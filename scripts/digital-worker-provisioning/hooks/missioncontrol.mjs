@@ -59,12 +59,13 @@ export function missionControlHook(config, client = convexClient(config.missionc
     requireThat(connection && !connection.revokedAt && connection.expiresAt >= full.expiresAt && connection.keyId === cfg.connectionKeyId &&
       connection.ownerId === full.missionControlOwnerId && connection.projectId === full.projectId && connection.tenantId === full.tenantId,
       'EXISTING_MC_CONNECTION_REQUIRED');
+    // MissionControl keys this map by installation id; each entry has exactly these fields (convex/lib/sofieConfirmation.ts confirmationInstallation).
     const installation = cfg.confirmationInstallation;
-    requireThat(installation?.installationId === m.installationId && installation.ownerSubject === full.ownerSubject &&
-      installation.missionControlOwnerId === full.missionControlOwnerId, 'MC_CONFIRMATION_INSTALLATION_MISMATCH');
+    requireThat(installation && hash(Object.keys(installation).sort()) === hash(['codeScopeIds', 'keys', 'missionControlOwnerId', 'ownerSubject', 'planner', 'repository', 'repositoryId']) &&
+      installation.ownerSubject === full.ownerSubject && installation.missionControlOwnerId === full.missionControlOwnerId, 'MC_CONFIRMATION_INSTALLATION_MISMATCH');
     const maps = [
       ['MC_SOFIE_CONFIRMATION_INSTALLATIONS', m.installationId, installation],
-      ['MC_SOFIE_CONFIRMATION_SUBMITTER_SECRETS', m.installationId, await secretFile(config.environment.files.confirmSubmitter)],
+      ['MC_SOFIE_CONFIRMATION_SUBMITTER_SECRETS', m.installationId, { secret: await secretFile(config.environment.files.confirmSubmitter) }],
       ['MC_SOFIE_CONNECTION_SECRETS', m.resources.mcConnection, { keyId: cfg.connectionKeyId, secret: await secretFile(config.environment.files.mcSecret) }],
       ['MC_SOFIE_FACTORY_RESULT_PINS', m.resources.mcConnection, cfg.resultPins],
     ];
