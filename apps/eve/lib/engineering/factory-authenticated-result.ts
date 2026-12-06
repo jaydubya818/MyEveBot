@@ -83,6 +83,9 @@ export function attestFactoryManifest(m: ResultManifest,b: FactoryBinding) {
 }
 export function attestLocalFactoryManifestV4(m: LocalResultManifestV4,b: LocalFactoryBindingV4) {
  validateLocalResultManifestV4(m);
+ // Generic custody keeps its previous admission behavior: only a changed candidate is admitted. A no-change Result (commit == base) is
+ // accepted solely by the qualification journey's final stage on its accepted predecessor, never as a Work completion here.
+ if(m.candidate && m.candidate.commit===m.candidate.base) throw new Error('Local V4 no-change Result is not admitted by generic custody');
  const e=m.execution;
  if(m.producer!==b.factoryId || m.operationId!==b.operationId ||
   !(['factoryId','factoryVersion','sourceDigest','configurationDigest','requestId','requestDigest','workOrderId','runId','attemptNumber','inputCommit','inputTree'] as const).every(field=>e[field]===b[field]) ||

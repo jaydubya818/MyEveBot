@@ -33,7 +33,7 @@ function protocolFixture(){
  const manifest:LocalResultManifestV4={protocol:codec.RESULT_PROTOCOL,keyId:'synthetic-key',producer:factoryId,operationId:codec.digest([codec.RESULT_PROTOCOL,factoryId,execution.requestId,execution.workOrderId,execution.runId]),execution,status:'COMPLETED',candidate:{commit:candidate,tree:candidateTreeId,base:inputCommit,patchDigest:codec.sha256(patch),commitArtifactId:'commit',treeArtifactId:'tree',patchArtifactId:'patch'},evidence,artifacts:artifactMetadata,evidenceDigest:codec.digest(evidence),artifactDigest:codec.digest(artifactMetadata),completedAt:'2026-10-26T10:00:00.300Z',issuedAt:'2026-10-26T10:00:00.400Z'};
  const {version,workspace,capturedAt,...expected}=structuredClone(execution);
  const key={factoryId,keyId:manifest.keyId,publicKey:pair.publicKey.export({type:'spki',format:'pem'}).toString(),activeFrom:'2020-01-01T00:00:00Z',notAfter:'2099-01-01T00:00:00Z'};
- return {manifest,artifacts,expected,privateKey:pair.privateKey,options:{expected,keys:[key],now},request};
+ return {manifest,artifacts,expected,privateKey:pair.privateKey,options:{expected,keys:[key],now},request,raw:{base,inputTree}};
 }
 
 function consumerFixture(kind: 'legacy'|'v4' = 'v4') {
@@ -81,7 +81,8 @@ function consumerFixture(kind: 'legacy'|'v4' = 'v4') {
   return {...result,encoded,manifestDigest:codec.sha256(Buffer.from(encoded,'base64url')),
    signature:signRaw(encoded,pair.privateKey)};
  };
- return {kind,data,methods,legacyStore,v4Store,options,key,manifest,result,requestId,receiptId,resume,admit,rawSign};
+ const signV4=(m:LocalResultManifestV4,a:SignedResult['artifacts'])=>codec.signLocalResultV4(m,a,pair.privateKey);
+ return {kind,data,methods,legacyStore,v4Store,options,key,manifest,result,requestId,receiptId,resume,admit,rawSign,raw:vector.raw,signV4};
 }
 
 import { signProtocolPayload as signRawPayload } from './factory-producer-signature.ts';
@@ -152,6 +153,22 @@ describe('inactive explicit local V4 receipt consumer',()=>{
    if(field==='cloud')m.execution.configuration.cloud={provider:'synthetic-cloud'};
   });
   expect(await admitLocalFactoryResultV4(f.v4Store,f.requestId,result,f.options)).toMatchObject({status:'REJECTED',eligibleForCurrentAdmission:false});
+ });
+ it('generic V4 custody keeps rejecting a validly signed no-change Result (commit == base); only the journey final stage accepts one',async()=>{
+  const f=consumerFixture(),m=structuredClone(f.manifest) as LocalResultManifestV4,e=m.execution;
+  const log=Buffer.from(f.result.artifacts.find(a=>a.id==='check')!.base64,'base64'),empty=Buffer.alloc(0);
+  const meta=[['commit',f.raw.base],['tree',f.raw.inputTree],['patch',empty],['check',log]] as const;
+  m.artifacts=meta.map(([id,bytes])=>({...m.artifacts.find(a=>a.id===id)!,candidateCommit:e.inputCommit,sha256:codec.sha256(bytes),size:bytes.length}));
+  m.evidence=m.evidence.map(c=>({...c,candidateCommit:e.inputCommit}));
+  m.candidate={...m.candidate!,commit:e.inputCommit,tree:e.inputTree,base:e.inputCommit,patchDigest:codec.sha256(empty)};
+  m.evidenceDigest=codec.digest(m.evidence);m.artifactDigest=codec.digest(m.artifacts);
+  const result=f.signV4(m,meta.map(([id,bytes])=>({id,base64:bytes.toString('base64')})));
+  // The codec accepts the no-change encoding; generic custody still refuses to admit it.
+  const {version,workspace,capturedAt,...expected}=structuredClone(e);
+  expect(codec.verifyLocalResultV4(result,{expected,keys:[f.key],now}).manifest.candidate).toMatchObject({commit:e.inputCommit,base:e.inputCommit,tree:e.inputTree});
+  expect(await admitLocalFactoryResultV4(f.v4Store,f.requestId,result,f.options)).toMatchObject({status:'REJECTED',eligibleForCurrentAdmission:false});
+  expect(f.data.receipt.reason).toMatch(/no-change Result is not admitted by generic custody/);
+  expect(f.data.admission).toBeNull();
  });
  it('refuses a substituted artifact byte after signature authentication',async()=>{
   const f=consumerFixture(),result=structuredClone(f.result);result.artifacts[0].base64=Buffer.from('tampered').toString('base64');

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {validateJourneyPlan} from '../lib/qualification/plan.ts';
 import {authorizeRelayAction,assertRelayGrant} from '../lib/qualification/relay-grant.ts';
 import {consumeStageResult} from '../lib/qualification/result.ts';
+import {validateLocalResultManifestV4} from '../lib/engineering/factory-producer-protocol.ts';
 import {verifyVerdict} from '../lib/qualification/verdict.ts';
 import {acceptDelivery} from '../lib/qualification/delivery.ts';
 import {qualificationBinding,QDEV_BASELINE} from '../lib/external-alpha/qualification-accounting.ts';
@@ -104,8 +105,9 @@ test('Result consumption rejects wrong Factory identity, revoked/historical keys
  assert.throws(()=>take(1,failed.signed,null),e=>e.code==='QDEV_RESULT_NOT_COMPLETED:FACTORY_FAILED');
 });
 
-function verification(){
- const c=chain(),v=syntheticVerifier(),pre=r=>({commit:r.candidateCommit,tree:r.candidateTree}),a=c.take(1,c.s1.signed,null),b=c.take(2,c.s2.signed,pre(a)),d=c.take(3,c.s3.signed,pre(b)),bind=qualificationBinding(c.project);
+function verification(noChange=false){
+ const c=chain(),v=syntheticVerifier(),pre=r=>({commit:r.candidateCommit,tree:r.candidateTree}),a=c.take(1,c.s1.signed,null),b=c.take(2,c.s2.signed,pre(a)),
+  d=c.take(3,noChange?c.f.stage(3,c.s2.candidate,{noChange:true}).signed:c.s3.signed,pre(b)),bind=qualificationBinding(c.project);
  const expected={projectSha256:bind.projectSha256,sourceSha256:bind.sourceSha256,protectedSpecificationSha256:c.project.protectedSpecificationSha256,candidateCommit:d.candidateCommit,candidateTree:d.candidateTree,buildArtifactSha256:d.manifest.artifactDigest};
  const verdict=over=>verdictFor({...expected,...over});
  const run=(signed,over={})=>verifyVerdict({signed,verifierKeys:[v.key],producerKeyIds:[c.f.key.keyId],producerPublicKeysPem:[c.f.producerPem],expected:{assurance:'INDEPENDENT',...expected},...over});
@@ -132,6 +134,32 @@ test('verdicts that are self-authored, mis-bound, non-PASS, forged or out of win
  code(()=>run(signed,{producerPublicKeysPem:[v.key.publicKeyPem]}),/SELF_AUTHORED/);
  code(()=>run({verdict:{...verdict(),extra:1},signatureBase64:signed.signatureBase64}),/QDEV_VERDICT_INVALID/);
  void c;
+});
+test('no-change stage 3: the independent protected verdict and delivery bind the exact accepted stage-2 commit/tree',()=>{
+ const {c,v,verdict,run,bind,expected,accepted}=verification(true);
+ assert.deepEqual([accepted.candidateCommit,accepted.candidateTree,expected.candidateCommit,expected.candidateTree],
+  [c.s2.candidate.commit,c.s2.candidate.tree,c.s2.candidate.commit,c.s2.candidate.tree]);
+ const pass=run(v.signVerdict(verdict()));assert.equal(pass.outcome,'PASS');
+ // The verdict must be for exactly that candidate; a verdict for any other commit/tree or a non-PASS outcome still refuses.
+ assert.throws(()=>run(v.signVerdict(verdict({candidateCommit:c.s3.candidate.commit}))),e=>/BINDING_MISMATCH:candidateCommit/.test(e.code));
+ assert.throws(()=>run(v.signVerdict(verdict({candidateTree:c.s3.candidate.tree}))),e=>/BINDING_MISMATCH:candidateTree/.test(e.code));
+ assert.throws(()=>run(v.signVerdict(verdict({outcome:'FAIL'}))),e=>/QDEV_VERDICT_FAIL/.test(e.code));
+ const obs={schema:'myeve.qualification-delivery/v1',environment:'myeve-qdev-20261029',projectSha256:bind.projectSha256,sourceSha256:bind.sourceSha256,
+  candidateCommit:expected.candidateCommit,candidateTree:expected.candidateTree,servedBytesSha256:expected.buildArtifactSha256,
+  priorRevision:{kind:'ABSENT',authenticationSha256:h('7')},rollbackRestorePointId:'restore-synthetic',observedAt:'2026-10-27T00:10:00.000Z'};
+ assert.equal(acceptDelivery({observation:obs,verdict:pass,projectSha256:bind.projectSha256,sourceSha256:bind.sourceSha256}).authority,'NONE');
+});
+test('no-change stage 3: signed wrong-tree or non-empty-patch metadata is refused before acceptance',()=>{
+ const {f,s1,s2,take}=chain(),pre=r=>({commit:r.candidateCommit,tree:r.candidateTree});
+ const a=take(1,s1.signed,null),b=take(2,s2.signed,pre(a));
+ const wrongTree=f.stage(3,s2.candidate,{noChange:true,mutate:m=>{m.candidate.tree=s1.candidate.tree;}});
+ assert.throws(()=>take(3,wrongTree.signed,pre(b)),e=>e.code==='QDEV_RESULT_VERIFICATION_FAILED:Invalid no-change candidate');
+ const sizedPatch=f.stage(3,s2.candidate,{noChange:true,mutate:m=>{m.artifacts.find(x=>x.id==='patch').size=1;m.artifactDigest=digest(m.artifacts);}});
+ assert.throws(()=>take(3,sizedPatch.signed,pre(b)),e=>e.code==='QDEV_RESULT_VERIFICATION_FAILED:Invalid no-change candidate');
+ const digestPatch=f.stage(3,s2.candidate,{noChange:true,mutate:m=>{m.candidate.patchDigest=h('e');m.artifacts.find(x=>x.id==='patch').sha256=h('e');m.artifactDigest=digest(m.artifacts);}});
+ assert.throws(()=>take(3,digestPatch.signed,pre(b)),e=>e.code==='QDEV_RESULT_VERIFICATION_FAILED:Invalid no-change candidate');
+ // The metadata-only validator used at the hosted Mac build boundary (no artifact bytes) refuses the same signed metadata.
+ for(const bad of [wrongTree,sizedPatch,digestPatch])assert.throws(()=>validateLocalResultManifestV4(JSON.parse(Buffer.from(bad.signed.encoded,'base64url').toString())),/Invalid no-change candidate/);
 });
 test('delivery is accepted only for the verified candidate and exact served bytes with a rollback target',()=>{
  const {v,verdict,run,bind,expected}=verification();
