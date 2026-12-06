@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
 import { canonical, hash } from '../workflow.mjs';
 import { mergeEntry, mapEntry, mergeSharedEntry, run } from './common.mjs';
-import { launchdPlist } from './mac.mjs';
+import { launchdPlist, factoryLoopbackConfigured } from './mac.mjs';
 import { recoverWorkloadToken } from './relay-runtime.mjs';
 import { publicationHooks, deploymentSourceSha } from './publication.mjs';
 
@@ -91,4 +91,16 @@ test('CLI redeploy lineage inherits an attested archive source and rejects forei
   records.second.meta.originalDeploymentId = 'original'; await assert.rejects(deploymentSourceSha(client, records.third, 'project', {}), /VERCEL_SOURCE_LINEAGE_REQUIRED/);
   for (let i = 1; i <= 6; i++) records['hop' + i] = { id: 'hop' + i, projectId: 'project', meta: { action: 'redeploy', originalDeploymentId: i === 1 ? 'original' : 'hop' + (i - 1) } };
   await assert.rejects(deploymentSourceSha(client, records.hop6, 'project', attestations), /VERCEL_SOURCE_LINEAGE_REQUIRED/);
+});
+
+test('factory loopback is an explicit address, or the MyFactory local-v4 schema that binds 127.0.0.1 by construction', () => {
+  const v4 = { schema: 'myfactory-local-v4-host/v1', port: 8793 }, implicit = { hostAddressPath: null, hostPortPath: 'port' };
+  assert.equal(factoryLoopbackConfigured(implicit, v4, 8793), true);
+  assert.equal(factoryLoopbackConfigured(implicit, { ...v4, schema: 'other-host/v1' }, 8793), false);
+  assert.equal(factoryLoopbackConfigured(implicit, v4, 8783), false);
+  assert.equal(factoryLoopbackConfigured({ hostPortPath: 'port' }, v4, 8793), false);
+  const explicit = { hostAddressPath: 'listen.host', hostPortPath: 'listen.port' };
+  assert.equal(factoryLoopbackConfigured(explicit, { listen: { host: '127.0.0.1', port: 8793 } }, 8793), true);
+  assert.equal(factoryLoopbackConfigured(explicit, { listen: { host: '0.0.0.0', port: 8793 } }, 8793), false);
+  assert.equal(factoryLoopbackConfigured(explicit, { ...v4, listen: { port: 8793 } }, 8793), false);
 });
