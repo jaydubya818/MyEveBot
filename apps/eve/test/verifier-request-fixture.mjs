@@ -17,7 +17,7 @@ export async function requestFixture(request = 'Build a React task management ap
   target = shared?.target ?? { ownerId: 'jay', installationId: 'jay', role: 'OWNER' }, timing={}) {
   const ownerId=target.ownerId, installationId=target.installationId;
   const now = Date.now(), workId = randomUUID(), f = stage3ResultFixture({ ownerId, deadline: new Date(now + 600000).toISOString(), candidateBody: request,
-    issuedAt: new Date(now+(timing.factoryOffsetMs??60000)).toISOString(),
+    issuedAt: new Date(now+(timing.factoryOffsetMs??60000)).toISOString(), noChange: timing.noChange,
     ...(shared ? { key: { privateKey: shared.factory.privateKey, publicKey: createPublicKey(shared.factory.privateKey) } } : {}) });
   const h = 'a'.repeat(64), start = '2026-01-01T00:00:00.000Z', end = '2099-01-01T00:00:00.000Z';
   // timing.templateInput simulates a multi-stage journey: the template holds the stage-1 baseline while the signed final stage builds on a later input.

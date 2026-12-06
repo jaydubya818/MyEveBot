@@ -16,11 +16,13 @@ export function syntheticFactory(){
  const base=Buffer.from(`tree ${objectId('tree',tree('baseline\n'))}\nauthor S <s@example.invalid> 1793016000 +0000\ncommitter S <s@example.invalid> 1793016000 +0000\n\nSynthetic baseline\n`);
  const baseline={commit:objectId('commit',base),tree:objectId('tree',tree('baseline\n'))};
  const key={factoryId,keyId:'synthetic-key',publicKey:pair.publicKey.export({type:'spki',format:'pem'}).toString(),activeFrom:'2020-01-01T00:00:00Z',notAfter:'2099-01-01T00:00:00Z'};
- const expectedByStage={};
- function stage(n,input,{mutate,dropArtifacts}={}){
-  const candTree=tree('stage '+n+'\n'),candTreeId=objectId('tree',candTree);
-  const commit=Buffer.from(`tree ${candTreeId}\nparent ${input.commit}\nauthor S <s@example.invalid> 179301600${n} +0000\ncommitter S <s@example.invalid> 179301600${n} +0000\n\nSynthetic stage ${n}\n`);
-  const candidate=objectId('commit',commit),patch=Buffer.from('Synthetic inert patch '+n+'\n'),log=Buffer.from('Synthetic producer check '+n+'\n');
+ const expectedByStage={},raw=new Map([[baseline.commit,{commit:base,tree:tree('baseline\n')}]]);
+ // noChange: the stage's candidate is its input commit itself (same commit bytes and tree, empty patch unless overridden).
+ function stage(n,input,{mutate,dropArtifacts,noChange,patch:patchOverride}={}){
+  const candTree=noChange?raw.get(input.commit).tree:tree('stage '+n+'\n'),candTreeId=objectId('tree',candTree);
+  const commit=noChange?raw.get(input.commit).commit:Buffer.from(`tree ${candTreeId}\nparent ${input.commit}\nauthor S <s@example.invalid> 179301600${n} +0000\ncommitter S <s@example.invalid> 179301600${n} +0000\n\nSynthetic stage ${n}\n`);
+  const candidate=objectId('commit',commit),patch=noChange?(patchOverride??Buffer.alloc(0)):Buffer.from('Synthetic inert patch '+n+'\n'),log=Buffer.from('Synthetic producer check '+n+'\n');
+  raw.set(candidate,{commit,tree:candTree});
   const request={stage:n};
   const execution={version:4,factoryId,factoryVersion,sourceDigest,configurationDigest,configuration,requestId:'synthetic-request-'+n,requestDigest:codec.digest(request),workOrderId:randomUUID(),runId:randomUUID(),attemptNumber:1,inputCommit:input.commit,inputTree:input.tree,workspace:{kind:'GIT_WORKTREE',path:'/synthetic/worktree-'+n,branch:null},capturedAt:'2026-10-26T10:00:00.000Z'};
   const meta=[['commit','git-commit',commit],['tree','git-tree',candTree],['patch','patch',patch],['check','check-log',log]];

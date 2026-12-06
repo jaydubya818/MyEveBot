@@ -49,7 +49,11 @@ export function consumeStageResult(input: {
   if (manifest.status !== "COMPLETED" || !manifest.candidate)
     throw new ResultRejected(`QDEV_RESULT_NOT_COMPLETED:${manifest.status === "COMPLETED" ? "NO_CANDIDATE" : `FACTORY_${manifest.status}`}`);
   if (manifest.candidate.base !== start.commit) throw new ResultRejected("QDEV_RESULT_BASE_MISMATCH");
-  if (manifest.candidate.commit === start.commit) throw new ResultRejected("QDEV_RESULT_NO_CHANGE");
+  // A no-change Result attests the exact preceding accepted candidate (the codec binds it to the admitted input commit/tree and an empty
+  // patch). Only the final Factory stage may complete without a change, and only on the accepted stage-2 commit/tree; stages 1 and 2 must
+  // change the source.
+  if (manifest.candidate.commit === start.commit &&
+      (input.stage !== 3 || input.precedingCandidate === null || manifest.candidate.tree !== start.tree)) throw new ResultRejected("QDEV_RESULT_NO_CHANGE");
   // A Result is not acceptance: any non-passed required evidence blocks the chain.
   if (manifest.evidence.length === 0 || manifest.evidence.some(item => item.status !== "passed"))
     throw new ResultRejected("QDEV_RESULT_EVIDENCE_NOT_PASSED");

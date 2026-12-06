@@ -53,6 +53,15 @@ test('a final stage built on the previous stage candidate authenticates; its inp
     assert.equal(a.requestSha256, f.derived.requestSha256);
   } finally { await f.cleanup(); }
 });
+test('a no-change final stage (candidate == its signed input, the prior stage candidate) authenticates for the build and verifier', async () => {
+  const f = await requestFixture(undefined, undefined, undefined, { templateInput: { commit: '7'.repeat(40), tree: '8'.repeat(40) }, noChange: true });
+  try {
+    const b = f.evidence.build.request.binding;
+    assert.equal(f.candidate.commit, b.inputCommit); assert.equal(f.candidate.tree, b.inputTree);
+    const a = await authenticateRequestBinding(f.pins, f.evidence, f.candidate, 'handoff', f.artifact, f.now);
+    assert.equal(a.requestSha256, f.derived.requestSha256);
+  } finally { await f.cleanup(); }
+});
 for (const [name, mutate] of [
   ['wrong permit signature', f => { f.evidence.permit.signature = 'A'.repeat(86); }],
   ['tampered Work tuple material', f => { f.evidence.tupleMaterial.objective += ' extra'; }],
