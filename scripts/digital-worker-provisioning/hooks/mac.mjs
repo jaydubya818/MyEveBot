@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { hash, requireThat, ProvisioningError } from '../workflow.mjs';
 import { connect, secretFile } from '../postgres.mjs';
 import { readJson, exists, run, http, receipt, verifySource } from './common.mjs';
+import { pollerCredentialSha256 } from '../../../apps/eve/lib/engineering/factory-mailbox.ts';
 
 const exec = promisify(execFile), xml = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 export function launchdPlist({ label, args, directory, logDirectory, path }) {
@@ -68,7 +69,7 @@ export function factoryHook(config, client = macClient()) {
   return {
     async inspect() {
       await validate();
-      const p = await poller(), credentialDigest = hash(await secretFile(cfg.pollerCredentialFile));
+      const p = await poller(), credentialDigest = pollerCredentialSha256(await secretFile(cfg.pollerCredentialFile));
       if (p) requireThat(p.owner_id === m.ownerId && p.credential_sha256 === credentialDigest && !p.revoked_at, 'POLLER_BINDING_CONFLICT');
       let ready = !!p;
       for (const d of definitions()) {
@@ -95,7 +96,7 @@ export function factoryHook(config, client = macClient()) {
     async ensure() {
       await validate();
       const c = await connect(config.database.urlFile, m.resources.appDatabase);
-      try { await c.query('INSERT INTO factory_mailbox_pollers(installation_id,owner_id,credential_sha256) VALUES($1,$2,$3) ON CONFLICT(installation_id) DO NOTHING', [m.installationId, m.ownerId, hash(await secretFile(cfg.pollerCredentialFile))]); }
+      try { await c.query('INSERT INTO factory_mailbox_pollers(installation_id,owner_id,credential_sha256) VALUES($1,$2,$3) ON CONFLICT(installation_id) DO NOTHING', [m.installationId, m.ownerId, pollerCredentialSha256(await secretFile(cfg.pollerCredentialFile))]); }
       finally { await c.end(); }
       await mkdir(cfg.launchAgentsDirectory, { recursive: true }); await mkdir(cfg.logDirectory, { recursive: true, mode: 0o700 });
       for (const d of definitions()) if (!await client.service(d.label)) {
