@@ -457,6 +457,7 @@ async function verifyPhase() {
     catch (e) { inspected[step] = /^[A-Z][A-Z0-9_]+$/.test(e.message) ? e.message : 'UNRESOLVED'; }
   }
   const pendingSteps = Object.entries(inspected).filter(([, v]) => v !== 'MATCH');
+  note('verify-inspected', { binding, inspected });
   // The only reading this renewal may not satisfy by itself: readiness reuses the owner's shared provider probe (< 1 h old, no provider call).
   requireThat(pendingSteps.every(([k, v]) => k === 'readiness' && v === 'EXISTING_SHARED_PROVIDER_PROBE_REQUIRED'), 'WORKFLOW_VERIFY_INCOMPLETE');
   let workflow = null;
