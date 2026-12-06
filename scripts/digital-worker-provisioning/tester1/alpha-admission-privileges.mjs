@@ -1,24 +1,32 @@
 // Tester 1 runtime-role privileges for the LEGACY external-alpha CHAT admission (MyEveBot #128).
 // Run from the reviewed operator checkout (scripts/digital-worker-provisioning/postgres.mjs) as:
-//   MYEVE_RECEIPT_DIR=<private 0700 dir> node <this> <provisioning.json> --rehearse | --apply A | --apply AB
+//   MYEVE_RECEIPT_DIR=<private 0700 dir> node <this> <provisioning.json> --rehearse | --apply A | --recover
 // MYEVE_REHEARSAL_DATABASE (localhost only) defaults to the isolated restore. No secret is read from or written to this file.
 //   --rehearse   isolated restore only, ONE transaction, always ROLLBACK. Mirrors the live role's EFFECTIVE external_alpha_*
 //                table/column/function rights (catalog read on live inside READ ONLY), then EXECUTES the real functions as
 //                the mirror: denied before, allowed after each tier.
-//   --apply A|AB live, once, after review PASS: one transaction; readback must add exactly the tier's grants and remove
-//                nothing (other than column grants a new table-level grant subsumes); 0600 receipt, never overwritten.
+//   --apply A    live, once, after review PASS: one transaction; readback must equal the preflight rights plus exactly tier A
+//                (minus only column grants a new table grant subsumes). A 0600 pending record (preflight fingerprint + approved
+//                grant set + expected fingerprint) is written before any grant; the receipt replaces it after COMMIT.
+//                Tier B (ordinary chat) is outside the authorized two-build scope and cannot be applied by this script.
+//   --recover    read-only: APPLIED -> receipt, NOT_APPLIED -> aborted record, anything else -> RECOVERY_DRIFT. Never grants or retries.
+// The target is pinned to Tester 1 (tester1/guard.mjs) and checked before any database connection.
 // Tier A  = journey Plan/Confirm + chat-usage: ingress.ts authorizeHostedTesterTurn -> allowance.ts admit/assertActive (local
 //           external_alpha_admit + chat-only allowance trigger), usage.ts readAlphaChatUsage.
 // Tier B  = ordinary chat on the legacy Sofie model (turn-route.ts ownerMessageRoute CHAT -> model.ts): model_reserve/transition/finish.
 // Never: ownership, CREATE, TRUNCATE/REFERENCES/TRIGGER, role attributes, other schemas/databases, REVOKE on live.
-import { readFileSync, writeFileSync } from 'node:fs'; import { createHash, randomUUID } from 'node:crypto'; import { createRequire } from 'node:module';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'; import { createHash, randomUUID } from 'node:crypto'; import { createRequire } from 'node:module';
 const need = k => { const v = process.env[k]; if (!v) throw Error('ENV_REQUIRED ' + k); return v; };
 const W = process.cwd(), OUT = need('MYEVE_RECEIPT_DIR'), [, , configPath, mode, tiers] = process.argv;
 const REHEARSAL = process.env.MYEVE_REHEARSAL_DATABASE ?? 'postgres://postgres@127.0.0.1:55441/restore_tester_1_app';
 if (!['127.0.0.1', 'localhost'].includes(new URL(REHEARSAL).hostname)) throw Error('REHEARSAL_DATABASE_MUST_BE_LOCAL');
-const pg = createRequire(W + '/package.json')('pg');
-const { secretFile, databaseIdentity } = await import(`${W}/scripts/digital-worker-provisioning/postgres.mjs`);
-const c = JSON.parse(readFileSync(configPath, 'utf8')), ROLE = 'myeve_hosted_runtime_tester_1', MIRROR = 'rehearsal_runtime_mirror_79';
+const pg = createRequire(import.meta.url)('pg');
+const { secretFile } = await import('../postgres.mjs');
+const G = await import('./guard.mjs');
+const c = JSON.parse(readFileSync(configPath, 'utf8')), target = G.verifyTester1Config(c), ROLE = target.role, MIRROR = 'rehearsal_runtime_mirror_79'; // before any connection
+const paths = G.receiptPaths(OUT, 'alpha-admission-privileges');
+if (mode === '--apply') { if (tiers !== 'A') throw Error('TIER_B_REQUIRES_SEPARATE_APPROVAL: only --apply A is in scope'); G.assertReceiptDestination(paths); }
+if (mode === '--recover' && !existsSync(paths.pending)) throw Error('PENDING_RECORD_REQUIRED');
 export const TIER_A = [['external_alpha_chat_only', 'SELECT'], ['external_alpha_allowance', 'INSERT']];
 export const TIER_B = [['external_alpha_allowance', 'UPDATE'], ['external_alpha_operation', 'INSERT'], ['external_alpha_operation', 'UPDATE']];
 const sha = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -35,8 +43,7 @@ async function effective(d, who) { // effective table/column/function rights of 
    UNION ALL SELECT 'FUNCTION', p.oid::regprocedure::text, 'EXECUTE', NULL FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
     WHERE ns.nspname='public' AND p.proname LIKE 'external\\_alpha\\_%' AND has_function_privilege($1,p.oid,'EXECUTE') ORDER BY 1,2,3,4`, [who])).rows;
 }
-const ownerUrl = await secretFile(c.database.urlFile);
-if (databaseIdentity(ownerUrl) !== c.manifest.resources.appDatabase) throw Error('TESTER_APP_DATABASE_BINDING_REQUIRED');
+const ownerUrl = G.verifyTester1Url(await secretFile(c.database.urlFile), target); // identity checked before connecting
 const live = await connect(ownerUrl);
 await live.query('BEGIN READ ONLY'); const liveSet = await effective(live, ROLE); await live.query('ROLLBACK');
 const receipt = { at: new Date().toISOString(), mode: [mode, tiers].filter(Boolean).join(' '), role: ROLE, live: { entries: liveSet.length, digest: sha(liveSet) }, tierA: TIER_A, tierB: TIER_B, planDigest: sha({ TIER_A, TIER_B }) };
@@ -83,19 +90,28 @@ if (mode === '--rehearse') {
     receipt.probes = probes;
   } finally { await R.query('ROLLBACK').catch(() => {}); receipt.rolledBack = (await R.query('SELECT count(*)::int n FROM pg_roles WHERE rolname=$1', [MIRROR])).rows[0].n === 0; await R.end(); }
   writeFileSync(`${OUT}/alpha-admission-privileges-rehearsal.json`, JSON.stringify(receipt, null, 1) + '\n', { mode: 0o600 });
-} else if (mode === '--apply' && (tiers === 'A' || tiers === 'AB')) {
-  const plan = tiers === 'A' ? TIER_A : [...TIER_A, ...TIER_B];
-  await live.query('BEGIN');
+} else if (mode === '--apply' && tiers === 'A') {
+  const plan = TIER_A, liveKeys = liveSet.map(key);
+  const expected = [...new Set([...liveKeys.filter(k => { const [kind, t, p] = k.split('|'); return !(kind === 'COLUMN' && plan.some(([pt, pp]) => pt === t && pp === p)); }),
+    ...plan.map(([t, p]) => `TABLE|${t}|${p}|`)])].sort();
+  G.writePending(paths, { ...receipt, plan, before: { entries: liveKeys.length, digest: sha([...liveKeys].sort()) }, expectedAfter: { entries: expected.length, digest: sha(expected) } });
+  let commitSent = false;
   try {
+    await live.query('BEGIN');
     for (const [t, p] of plan) await live.query(`GRANT ${p} ON TABLE public.${q(t)} TO ${q(ROLE)}`);
-    const after = await effective(live, ROLE), before = new Set(liveSet.map(key)), now = new Set(after.map(key));
-    const added = [...now].filter(k => !before.has(k)).sort(), removed = [...before].filter(k => !now.has(k));
-    const expected = plan.map(([t, p]) => `TABLE|${t}|${p}|`).sort();
-    const subsumed = removed.every(k => { const [kind, t, p] = k.split('|'); return kind === 'COLUMN' && plan.some(([pt, pp]) => pt === t && pp === p); });
-    if (sha(added) !== sha(expected) || !subsumed) throw Error('GRANT_READBACK_MISMATCH ' + JSON.stringify({ added, removed }));
-    await live.query('COMMIT'); receipt.liveAfter = { entries: after.length, digest: sha(after), added, removed };
-  } catch (e) { await live.query('ROLLBACK').catch(() => {}); throw e; }
-  writeFileSync(`${OUT}/alpha-admission-privileges-receipt.json`, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    const after = (await effective(live, ROLE)).map(key).sort();
+    if (sha(after) !== sha(expected)) throw Error('GRANT_READBACK_MISMATCH');
+    commitSent = true; await live.query('COMMIT'); receipt.liveAfter = { entries: after.length, digest: sha(after), added: after.filter(k => !liveKeys.includes(k)) };
+  } catch (e) {
+    if (commitSent) throw Error('COMMIT_OUTCOME_UNKNOWN: run --recover (read-only) :: ' + e.message);
+    await live.query('ROLLBACK').catch(() => {}); G.abortPending(paths, e); throw e;
+  }
+  try { G.finalizeReceipt(paths, { ...G.readPending(paths), ...receipt, state: 'APPLIED' }); }
+  catch (e) { throw Error('COMMITTED_RECEIPT_PENDING: grants are committed; run --recover (read-only) :: ' + e.message); }
   await live.end();
-} else { await live.end(); throw Error('usage: <provisioning.json> --rehearse | --apply A | --apply AB'); }
+} else if (mode === '--recover') {
+  const current = [...liveSet.map(key)].sort();
+  receipt.recovery = G.settleRecovery(paths, G.readPending(paths), { entries: current.length, digest: sha(current) });
+  await live.end();
+} else { await live.end(); throw Error('usage: <provisioning.json> --rehearse | --apply A | --recover'); }
 console.log(JSON.stringify(receipt, null, 1));
