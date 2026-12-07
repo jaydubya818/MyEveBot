@@ -518,7 +518,7 @@
     "agent/schedules/email.ts": {
       "classification": "INTERNAL",
       "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "5cfc2e08145446c69f8b3f2ea9a852241633fd9fa17fdc65cd0c50141ac557f9"
+      "sha256": "4da9f1421b470f4b97014a9f4ecdccdfe06f74e7e0ef95bc8fc065dbd40f19cb"
     },
     "agent/schedules/memory-consolidation.ts": {
       "classification": "INTERNAL",
@@ -528,17 +528,17 @@
     "agent/schedules/operations-monitor.ts": {
       "classification": "INTERNAL",
       "reason": "Existing operations monitor calls bounded owner-scoped retained due-dependency Goal adapter only in loopback qualification mode. No timer, provider, Work control, admission or writer grant. Repeated wakes deduplicate paused Work under canonical Goal service.",
-      "sha256": "54a3bba81413945bcdc9a85ed14cdc929d11000861d07e601c30640218094d8f"
+      "sha256": "fb396343f9493af71591703e7898322c0a20527a2290ea211868f5d3e932353a"
     },
     "agent/schedules/reminders.ts": {
       "classification": "INTERNAL",
       "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "b9a222433592a94b0d2105d7c47c78e6b0d22a1cce047838c379ca439c94f837"
+      "sha256": "f49909824718c1eceed7b7651cde8db09ba6a5c1202b584d063405dce160bd46"
     },
     "agent/schedules/review-delivery.ts": {
       "classification": "INTERNAL",
       "reason": "Authenticated owner data, scoped durable state, runtime plumbing or pure application logic; external effects terminate at separately inventoried leaf guards.",
-      "sha256": "0dd45793550de5d2f20b5d249f0d8d6c114c8a03964bf37b3385a8858bc0a0a9"
+      "sha256": "7fad0e8ec69d8f8e832adda2476d93097feb398bec9b82d3c264b5e13f27000e"
     },
     "agent/skills/poteto-mode/scripts/bootstrap.ts": {
       "classification": "NOT_APPLICABLE",
@@ -2837,7 +2837,7 @@
     "agent/schedules/owner-channel.ts": {
       "classification": "BLOCKED",
       "reason": "Scheduled owner-channel wake-up is blocked by the immutable false release gate; no runtime qualification claimed.",
-      "sha256": "6c0bf95d5e4a698976253f080840444f0b5423953891c0529745ec76aed34d53"
+      "sha256": "dedd1398c9385d90c998f3c22b9222c427c372bb0da9be875ba623cc20b2733d"
     },
     "app/api/relay/owner-execution/route.ts": {
       "classification": "BLOCKED",

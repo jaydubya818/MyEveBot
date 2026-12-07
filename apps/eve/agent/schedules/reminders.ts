@@ -7,7 +7,7 @@ import { routineRunner } from "../lib/routine-runner.ts";
 import { ExecutionDelivery } from "../../lib/execution-delivery.ts";
 import { routineNotificationProvider } from "../../lib/routine-notifications.ts";
 
-export default defineSchedule({cron:"* * * * *",async run({waitUntil}) {
+export default defineSchedule({cron:"0 * * * *",async run({waitUntil}) {
   if(!ROUTINE_EXECUTION_READY)return;
   const ownerId=deploymentOwnerId();
   await enqueueReviewedReminders(ownerId);
