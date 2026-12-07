@@ -12,8 +12,9 @@ import { ensureInboundWebhookRegistered, handleInboundMessage } from "../lib/ema
 //    deploy mid-delivery, or a deployment that has no webhook at all. Claims in
 //    Neon mean a message the webhook already handled is skipped here.
 //
-// Every five minutes rather than every minute: the webhook is the fast path, so
-// this only needs to be a safety net.
+// Hourly: the webhook is the fast path, so this only needs to be a safety net.
+// Every schedule in this folder fires at minute 0 so the Neon database wakes
+// once an hour and can scale to zero (5-minute suspend) in between.
 
 /** Cap per run so a backlog trickles in instead of flooding the chat sidebar. */
 const MAX_PER_RUN = 3;
@@ -22,7 +23,7 @@ const MAX_PER_RUN = 3;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export default defineSchedule({
-  cron: "*/5 * * * *",
+  cron: "0 * * * *",
   async run({ waitUntil }) {
     if (!(await emailConfigured())) return;
 
