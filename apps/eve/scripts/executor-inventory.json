@@ -3539,8 +3539,8 @@
     },
     "lib/engineering/factory-spend.ts": {
       "classification": "INTERNAL",
-      "reason": "Pure consumer validation of authoritative producer evidence. Subscription usage is a distinct operations-only type with null money, exact operation identity, unique IDs, no future generation and consistent phase/count plan. Current-generation request/Work/run/dispatch/FactoryVersion remain bound. Priced V2 review, UNKNOWN retention and paid admission gates are unchanged; no reader creates execution, refund or spending authority. Source review review_pr30; metered/subscription adversarial tests.",
-      "sha256": "c7f1e2743740cab6f1e5df03d4497f7bef447ca73986d050490948a55bac5b9b"
+      "reason": "Pure consumer validation of authoritative producer evidence. Subscription usage is a distinct operations-only type with null money, exact operation identity, unique IDs, no future generation and consistent phase/count plan. Current-generation request/Work/run/dispatch/FactoryVersion remain bound. Priced V2 review, UNKNOWN retention and paid admission gates are unchanged; no reader creates execution, refund or spending authority. Source review review_pr30; metered/subscription adversarial tests. Repair rounds (2026-12-07): REPAIR_ROUND_MAX_MODEL_CALLS stays the per-round call allowance; REPAIR_MAX_ROUNDS=5 adds the corrective-iteration count and MAX_PRODUCTIVE_OPERATIONS=1+5x3 bounds the plan. Mirrors MyFactory spend-policy; the $1.30 ceiling and protected completion reserve are unchanged and still gate every call.",
+      "sha256": "e6f1b8c84bc53dcadbf7d34e35b5ada118e12f15bc8a8a6b32521f1c80f59d73"
     },
     "agent/tools/engineering_factory.ts": {
       "classification": "ENFORCED",

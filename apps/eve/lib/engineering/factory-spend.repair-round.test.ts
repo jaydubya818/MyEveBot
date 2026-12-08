@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { REPAIR_ROUND_MAX_MODEL_CALLS, workSpendV2Schema } from "./factory-spend.ts";
+import { MAX_PRODUCTIVE_OPERATIONS, REPAIR_MAX_ROUNDS, REPAIR_ROUND_MAX_MODEL_CALLS, workSpendV2Schema } from "./factory-spend.ts";
 import { factoryMinimumCeilingMicrousd, requireStageBudgetConfiguration } from "../qualification/work-budget-preflight.ts";
 import { validateJourneyPlan } from "../qualification/plan.ts";
 
-// R9 (owner approval 2026-11-17): productive step + a repair round of at most 3 model calls, $1.30 Work ceiling unchanged.
+// R9 (2026-11-17) + 2026-12-07: productive step + up to five repair rounds of at most 3 model calls each; the $1.30 Work ceiling is unchanged.
 const PER_OP = 336_864, CEILING = 1_300_000, FV = "a".repeat(64);
 const ids = { workId: "11111111-1111-4111-8111-111111111111", requestId: "22222222-2222-4222-8222-222222222222", workOrderId: "33333333-3333-4333-8333-333333333333" };
 const op = (n: number, phase: "productive" | "completion", actual: number) => ({ operationId: `op-${n}`, workId: ids.workId, workGeneration: 1, dispatchIdentity: "d",
@@ -26,10 +26,18 @@ describe("R9 repair round accounting", () => {
     const ops = [op(1, "productive", 18_539), op(2, "productive", 9_185), op(3, "productive", 9_185), op(4, "productive", 9_185), op(5, "completion", 30)];
     expect(workSpendV2Schema.safeParse(summary(4, ops)).success).toBe(true);
   });
-  it("refuses a plan beyond 1+3 productive calls and any operation beyond the declared plan", () => {
-    expect(workSpendV2Schema.safeParse(summary(5, [op(1, "productive", 10)])).success).toBe(false);
-    const six = [1, 2, 3, 4, 5].map(n => op(n, "productive", 10));
-    expect(workSpendV2Schema.safeParse(summary(4, six)).success).toBe(false);
+  it("separates the per-round call allowance from the number of corrective rounds", () => {
+    expect(REPAIR_MAX_ROUNDS).toBe(5);
+    expect(MAX_PRODUCTIVE_OPERATIONS).toBe(1 + REPAIR_MAX_ROUNDS * REPAIR_ROUND_MAX_MODEL_CALLS);
+  });
+  it("accepts five full repair rounds (1 + 5x3 productive calls) plus completion under the unchanged $1.30 ceiling", () => {
+    const ops = [...Array.from({ length: MAX_PRODUCTIVE_OPERATIONS }, (_, i) => op(i + 1, "productive", 9_185)), op(99, "completion", 30)];
+    expect(workSpendV2Schema.safeParse(summary(MAX_PRODUCTIVE_OPERATIONS, ops)).success).toBe(true);
+  });
+  it("refuses a plan beyond the five-round bound and any operation beyond the declared plan", () => {
+    expect(workSpendV2Schema.safeParse(summary(MAX_PRODUCTIVE_OPERATIONS + 1, [op(1, "productive", 10)])).success).toBe(false);
+    const extra = Array.from({ length: 5 }, (_, n) => op(n + 1, "productive", 10));
+    expect(workSpendV2Schema.safeParse(summary(4, extra)).success).toBe(false);
   });
   it("keeps the stage preflight minimum at the conservative step + first repair + completion (1,010,592) and admits the $1.30 template", () => {
     const spendPlan = { version: "WORK_LEDGER_V2" as const, pricingRevision: "rev", plannedProductiveOperations: 4, plannedCompletionOperations: 1, maxPaidOperations: 5, completionReserveMicrousd: PER_OP };
