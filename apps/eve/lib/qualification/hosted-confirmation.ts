@@ -51,10 +51,13 @@ export const confirmationSigningBytes = (binding: unknown) => Buffer.from(`${CON
 export const confirmationDigest = (binding: unknown) => sha256(confirmationSigningBytes(binding));
 export const planContentDigest = (plan: unknown) => sha256(`mc-sofie-confirmed-plan/v1\n${canonicalPermitJson(plan)}`);
 
+/** MissionControl accepts only trimmed text (`text()` in sofieEnterprise.ts): a 160-character cut that ends on a space is refused as ENTERPRISE_ACCESS_DENIED. */
+export const hostedProposalTitle = (request: string) => request.slice(0, 160).trim();
+
 /** The exact MissionControl Plan specification the person confirms: one WorkOrder blueprint per stage Work, in order. */
 export function hostedPlanSpecification(input: { request: string; title: string; planSha256: string; repository: string; workflowId: string; workIds: string[] }) {
   const n = input.workIds.length;
-  const blueprintFor = (stage: number) => ({ id: `stage-${stage}`, title: `Stage ${stage}/${n}: ${input.title}`.slice(0, 160), desiredOutcome: input.request,
+  const blueprintFor = (stage: number) => ({ id: `stage-${stage}`, title: `Stage ${stage}/${n}: ${input.title}`.slice(0, 160).trimEnd(), desiredOutcome: input.request,
     workflowId: input.workflowId, sequence: stage, role: "WORKER", isMutating: true, priority: 2, riskLevel: "MEDIUM",
     constraints: [`Repository ${input.repository} only`, "MyFactory is the only execution engine", "Hosted private beta; no production"],
     requiredApprovals: [], assertionIds: ["build-and-tests"], dependsOnBlueprintIds: stage === 1 ? [] : [`stage-${stage - 1}`], branchStrategy: "sofie/owner-requests",
@@ -140,7 +143,7 @@ export async function confirmHostedRequest(c: {
   const claimed = await ensureRequestStageWorks(c.store, runtime, { planSha256: c.planSha256, stage: p.stage, reusePristine: true });
   const works = [claimed[1], claimed[2], claimed[3]];
   // Sofie application proposes the Mission draft over the person's own connection (no authority; the owner decision is MissionControl's, below).
-  const title = c.request.slice(0, 160);
+  const title = hostedProposalTitle(c.request);
   const proposal = { title, objective: c.request, workstreams: ["MyFactory build and tests", "Private-beta verification and preview"],
     milestones: works.map((_, i) => `Stage ${i + 1}`), stopCondition: "Stop after the verified preview or on any refusal; no automatic retry.", budgetMicrousd: 0 as const };
   const intentKey = `sofie-confirm:${c.planSha256}`;

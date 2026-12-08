@@ -5,7 +5,7 @@ import { canonicalPermitJson } from "../missioncontrol/execution-permit.ts";
 import { ownerFactoryWorkTuple } from "../missioncontrol/owner-factory-binding.ts";
 import {
   confirmHostedRequest, confirmationDigest, confirmationSigningBytes, confirmationSubmission, hostedConfirmationBinding, hostedConfirmationSchema,
-  hostedPlanSpecification, planContentDigest, signHostedConfirmation,
+  hostedPlanSpecification, hostedProposalTitle, planContentDigest, signHostedConfirmation,
 } from "./hosted-confirmation.ts";
 import { assemblyProfileSchema } from "./custody-profile.ts";
 
@@ -73,5 +73,22 @@ describe("hosted Sofie confirmation (MyEve side)", () => {
     expect(() => hostedConfirmationSchema.parse({ ...config, privateKey: pem })).toThrow();
     expect(() => hostedConfirmationSchema.parse({ ...config, stage: { ...config.stage, maxCostUsd: 1.31 } })).toThrow();
     expect(assemblyProfileSchema.shape.hostedConfirmation).toBeDefined();
+  });
+});
+
+describe("hosted proposal title", () => {
+  // MissionControl's `text()` refuses any value that is not already trimmed, which surfaced as ENTERPRISE_ACCESS_DENIED for ~1 in 6 requests.
+  const lengthRequest = "Build a simple length converter web page. One number input, a From select and a To select (Kilometers, Miles, Feet), and a Convert button that shows the result with two decimals. Plain HTML, no libraries.";
+  it("never ends or starts with whitespace and never exceeds 160 characters", () => {
+    expect(lengthRequest.slice(0, 160).endsWith(" ")).toBe(true);
+    const title = hostedProposalTitle(lengthRequest);
+    expect(title).toBe(title.trim());
+    expect(title.length).toBeLessThanOrEqual(160);
+    expect(title.length).toBeGreaterThan(150);
+    expect(hostedProposalTitle("Build a page.")).toBe("Build a page.");
+  });
+  it("keeps every stage blueprint title trimmed", () => {
+    const plan = hostedPlanSpecification({ request: lengthRequest, title: hostedProposalTitle(lengthRequest), planSha256: "a".repeat(64), repository: "o/r", workflowId: "w", workIds: ["1", "2", "3"] });
+    for (const blueprint of plan.workOrderBlueprints) expect(blueprint.title).toBe(blueprint.title.trim());
   });
 });
