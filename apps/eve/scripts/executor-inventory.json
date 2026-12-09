@@ -4638,8 +4638,8 @@
     },
     "lib/qualification/result.ts": {
       "classification": "INTERNAL",
-      "reason": "Pure consumption of signed Factory Results over the existing V4 verifier; performs no I/O. Independent source review PENDING; fingerprint pins exact bytes. Private beta 20261103 (owner-local, NOT independently reviewed): type widening to JourneyProjectInput / parameterized release environment via journey-profile.ts; frozen qdev values unchanged. Stage 3 no-change 2026-12-06 (MyEveBot #128 7449968413; Factory source review 7450428403; MyEve review pending on this exact source): commit == preceding accepted candidate is accepted only for stage 3 with the same tree; stages 1/2 keep QDEV_RESULT_NO_CHANGE; foreign/replayed Results still fail the execution/request/run binding. Evidence: qualification-runtime.test.mjs.",
-      "sha256": "2c79586689921ef21feb8ecfcecf089b3219fa545232017c3c7c5302a4df72f3"
+      "reason": "Pure consumption of signed Factory Results over the existing V4 verifier; performs no I/O. Independent source review PENDING; fingerprint pins exact bytes. Private beta 20261103 (owner-local, NOT independently reviewed): type widening to JourneyProjectInput / parameterized release environment via journey-profile.ts; frozen qdev values unchanged. Stage 3 no-change 2026-12-06 (MyEveBot #128 7449968413; Factory source review 7450428403; MyEve review pending on this exact source): commit == preceding accepted candidate is accepted only for stage 3 with the same tree; stages 1/2 keep QDEV_RESULT_NO_CHANGE; foreign/replayed Results still fail the execution/request/run binding. Evidence: qualification-runtime.test.mjs. Stage 2 may now complete with a no-change Result on the exact accepted stage-1 commit/tree (stage 1 must still change the source); a stage that verifies a complete predecessor is valid, not a halt. No authority, spend or retry change.",
+      "sha256": "55a783f423573ab6f2d6d0d3e65b136864c909197592a84ab11641a2a9aaab79"
     },
     "lib/qualification/verdict.ts": {
       "classification": "INTERNAL",

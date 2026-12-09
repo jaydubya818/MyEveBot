@@ -74,7 +74,7 @@ test('a signed stage chain is accepted only in order and from the preceding acce
  assert.throws(()=>take(3,s3.signed,{commit:a.candidateCommit,tree:a.candidateTree}),e=>/QDEV_RESULT_VERIFICATION_FAILED/.test(e.code));
  assert.throws(()=>take(1,s2.signed,null),e=>/QDEV_RESULT_VERIFICATION_FAILED/.test(e.code));
 });
-test('a no-change Result is accepted only for stage 3 and only on the exact accepted stage-2 commit/tree',()=>{
+test('a no-change Result is accepted for stages 2 and 3 and only on the exact accepted preceding commit/tree',()=>{
  const {f,s1,s2,take}=chain();
  const a=take(1,s1.signed,null),b=take(2,s2.signed,{commit:a.candidateCommit,tree:a.candidateTree});
  const n3=f.stage(3,s2.candidate,{noChange:true}),c=take(3,n3.signed,{commit:b.candidateCommit,tree:b.candidateTree});
@@ -86,11 +86,14 @@ test('a no-change Result is accepted only for stage 3 and only on the exact acce
  // A claimed no-change with a non-empty patch is refused by the codec.
  const forged=f.stage(3,s2.candidate,{noChange:true,patch:Buffer.from('Synthetic inert patch\n')});
  assert.throws(()=>take(3,forged.signed,{commit:b.candidateCommit,tree:b.candidateTree}),e=>e.code==='QDEV_RESULT_VERIFICATION_FAILED:Invalid no-change candidate');
- // Stages 1 and 2 must change the source.
+ // Stage 1 must change the source.
  const n1=f.stage(1,f.baseline,{noChange:true});
  assert.throws(()=>take(1,n1.signed,null),e=>e.code==='QDEV_RESULT_NO_CHANGE');
- const n2=f.stage(2,s1.candidate,{noChange:true});
- assert.throws(()=>take(2,n2.signed,{commit:a.candidateCommit,tree:a.candidateTree}),e=>e.code==='QDEV_RESULT_NO_CHANGE');
+ // Stage 2 may verify and add nothing, but only on the exact accepted stage-1 commit/tree; it cannot be spliced onto another predecessor.
+ const n2=f.stage(2,s1.candidate,{noChange:true}),d=take(2,n2.signed,{commit:a.candidateCommit,tree:a.candidateTree});
+ assert.deepEqual([d.candidateCommit,d.candidateTree,d.manifest.candidate.base],[a.candidateCommit,a.candidateTree,a.candidateCommit]);
+ assert.ok(d.manifest.evidence.length>0&&d.manifest.evidence.every(e=>e.status==='passed'));
+ assert.throws(()=>take(2,n2.signed,{commit:b.candidateCommit,tree:b.candidateTree}),e=>/QDEV_RESULT_VERIFICATION_FAILED/.test(e.code));
 });
 test('Result consumption rejects wrong Factory identity, revoked/historical keys, tampering and unpassed evidence',()=>{
  const {f,s1,project,take}=chain();
