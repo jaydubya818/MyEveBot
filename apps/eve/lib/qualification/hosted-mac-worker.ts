@@ -1,7 +1,7 @@
 import { StaticArtifactCandidate } from "../../../../packages/myapps/src/static-artifact.ts";
 import { MAC_BUILD_WINDOW_MS } from '../../../../packages/myapps/src/static-build-claim.ts';
 import { canonical } from '../../../../packages/myapps/src/contracts.ts';
-import { stageArtifact } from "./artifact-staging.ts";
+import { ArtifactStagingRefused, stageArtifact } from "./artifact-staging.ts";
 import { bareSha256 } from "./delivery-observer.ts";
 import { candidateKey, type MacBuildRequest } from "./hosted-mac-build.ts";
 import { MacJobRefused, verifyMacBuildJob, type MacJobClaims, type MacJobTrust } from "./hosted-mac-job.ts";
@@ -99,6 +99,8 @@ export function macWorker(deps: MacWorkerDeps) {
         catch (error) {
           // A fabricated, replayed, foreign or expired job is refused before any Docker or signing; it never blocks the other jobs.
           if (error instanceof MacJobRefused) { steps.push({ candidate: key, step: "REFUSED", code: error.code }); continue; }
+          // The verifier refusing a stale job's binding (a re-pin since it was requested) is that job's own refusal; it must not starve the jobs queued behind it.
+          if (error instanceof ArtifactStagingRefused && error.code === "QDEV_ARTIFACT_STATUS_403") { steps.push({ candidate: key, step: "REFUSED", code: error.code }); continue; }
           throw error;
         }
         if (item.state !== "VERIFIED") {

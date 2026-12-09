@@ -4974,7 +4974,7 @@
     "lib/qualification/hosted-mac-worker.ts": {
       "classification": "INTERNAL",
       "reason": "MAC SIDE ONLY (scripts/private-beta/hosted-mac-worker.ts): executes only jobs that pass verifyMacBuildJob (Factory-signed stage-3 Result, owner/installation/ownerScope, pins, deadline) and a durable single-use claim, BEFORE Docker or signing; reuses a claimed job's recorded output and never rebuilds; stages bytes to the Mac loopback verifier, uploads with the poller credential, uploads the preview only after a PASS read from the local verifier; never evaluates or signs a verdict. Evidence: hosted-mac-job.test.ts, hosted-journey.integration.test.ts. Self-reviewed 2026-12-05, integration-owner approval pending for final source: Owner review 6204526122 timing/recovery correction: authenticates historical Factory evidence to identify only this job's own durable output; exact original request/claim binding and actual retained completion inside the packaging window are checked before byte custody replay. Only a current verifyMacBuildJob followed by a new durable claim can reach fresh Docker/signing. A recorded build may replay after expiry without another build; an unbuilt expired job refuses. Hosted and v2 verifier still reverify provenance/MC approval/current revocation. Evidence: hosted-mac-job.test.ts late replay and expired-unbuilt refusal, hosted-journey.integration.test.ts post-execution packaging.",
-      "sha256": "274f3a0c0e6056bc347ead78587c85936ccff70cb6ccd3d370ff77f63d13fe2f"
+      "sha256": "4346ed741839c73868b93443eafe5da9d465556954a560eda86d398622db70a6"
     },
     "lib/qualification/hosted-custody.ts": {
       "classification": "ENFORCED",
