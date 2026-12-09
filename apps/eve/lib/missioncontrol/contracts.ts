@@ -23,14 +23,27 @@ export function normalizeMissionControlModelInput(value:unknown) {
 const qualityGate=z.object({eligible:z.boolean(),reasons:z.array(text(500)).max(100),identity:z.record(z.string(),z.unknown()).nullable().optional()}).strict();
 const plan=z.object({id,revision:z.number().int().positive(),status:text(60),digest,
   milestones:z.array(z.object({id,title:text(500),dependsOn:z.array(id).max(100)}).strict()).max(100)}).strict();
+/** Contract v2 Attempt record: authoritative workflowRuns row. Unvalidated fields are tolerated, never trusted. */
+export const attemptV2=z.looseObject({id,workOrderId:id.nullable(),purpose:z.enum(['IMPLEMENTATION','VERIFICATION','AUTOMATION']).nullable(),
+  status:z.enum(['PENDING','RUNNING','COMPLETED','FAILED','PAUSED','CANCELED']),executionPhase:z.string().nullable(),
+  failure:z.looseObject({code:z.string().nullable()}).nullable(),recovery:z.looseObject({disposition:z.string().nullable()})});
+/** Contract v2 structured decision (sofie-decision/v1). Read-only: the application cannot answer one. */
+export const decisionV2=z.looseObject({schema:z.literal('sofie-decision/v1'),decisionId:id,
+  kind:z.enum(['ROUTINE_EXECUTION','BLOCKED_EXECUTION','MANDATORY_HUMAN_DECISION','FINAL_ACCEPTANCE','PUBLICATION_APPROVAL']),status:z.enum(['OPEN','INFORMATIONAL']),
+  actionable:z.boolean(),requiredFrom:z.enum(['OWNER','OPERATOR','NONE']),code:text(200),summary:z.string().max(4000),responseChannel:z.literal('MISSION_CONTROL')});
 export const readResponse=z.object({
   mission:z.object({id,title:text(500),state:text(60),budgetUsd:z.number().nonnegative().nullable(),spentUsd:z.number().nonnegative()}).strict(),
   plan:plan.nullable(),plans:z.array(z.object({id,revision:z.number().int().positive(),status:text(60),digest,isCurrent:z.boolean()}).strict()).max(20),
-  workOrders:z.array(z.object({id,title:text(500),state:text(60),revisionId:id.nullable(),planId:id.nullable(),blockingIssue:z.string().max(4000).nullable(),qualityGate}).strict()).max(100),
+  workOrders:z.array(z.object({id,title:text(500),state:text(60),revisionId:id.nullable(),planId:id.nullable(),blockingIssue:z.string().max(4000).nullable(),qualityGate,
+    // Contract v2 (additive, docs/qualification/sofie-contract-v2.md section 2.1); absent on v1 servers.
+    blueprintId:z.string().nullable().optional(),dependsOnWorkOrderIds:z.array(id).max(100).optional(),dependsOnUnresolvedBlueprintIds:z.array(z.string()).max(100).optional(),
+    assignment:z.object({assignedAgent:z.string().nullable(),assignedSquad:z.string().nullable(),ownerMemberId:z.string().nullable()}).strict().optional()}).strict()).max(100),
   blockers:z.array(z.string().max(4000)).max(101),needsYou:z.string().max(4000).nullable(),
   resultProof:z.object({status:z.literal('NOT_AVAILABLE'),reason:z.literal('COMPLETED_RESULT_REQUIRES_SCOPED_READ'),
     references:z.array(z.object({handoffId:id,workOrderId:id,outcome:text(60)}).strict()).max(100)}).strict(),
   truncated:z.boolean(),executionAuthority:z.literal('NONE'),explanation:z.string().max(4000),
+  // Contract v2 additions (sections 2.2 and 2.3). Only the fields the client consumes are validated; the contract may still evolve.
+  attempts:z.array(attemptV2).max(200).optional(),attemptsTruncated:z.boolean().optional(),decisions:z.array(decisionV2).max(100).optional(),
 }).strict();
 export const proposeResponse=z.object({proposalId:id,digest,proposal,needsYou:text(4000),executionAuthority:z.literal('NONE')}).strict();
 export const submitResponse=z.object({missionId:id,proposalDigest:digest,created:z.boolean(),executionAuthority:z.literal('NONE')}).strict();

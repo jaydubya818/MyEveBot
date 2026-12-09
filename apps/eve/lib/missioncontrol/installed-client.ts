@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { signedServiceCommand, type EnterpriseConfig } from './consumer.ts';
 import { canonicalPermitJson, ownerEnrollmentSchema, type OwnerEnrollment, type ExecutionPermit } from './execution-permit.ts';
@@ -28,8 +28,9 @@ export function installedMissionControlConfig(value: unknown, ownerId: string, e
 /** No automatic retries, redirects or target URLs from request data. */
 export class InstalledMissionControlClient {
   constructor(readonly config: EnterpriseConfig & {purpose:'admission'|'control'}, private readonly send: typeof fetch = fetch) {}
-  private async command(path: 'readApproved'|'authorizeAdmission'|'readControl'|'acknowledgeControl'|'preparePermit', capability: string, payload: unknown, commandId: string) {
-    if(this.config.purpose==='control'&&!['readControl','acknowledgeControl'].includes(path))throw Error('MISSIONCONTROL_CONTROL_ONLY');
+  private async command(path: 'readApproved'|'authorizeAdmission'|'readControl'|'acknowledgeControl'|'preparePermit'|'readStatus'|'requestCancel', capability: string, payload: unknown, commandId: string) {
+    // Control purpose may only reduce authority or observe: fence read/ack, informational status, cancel.
+    if(this.config.purpose==='control'&&!['readControl','acknowledgeControl','readStatus','requestCancel'].includes(path))throw Error('MISSIONCONTROL_CONTROL_ONLY');
     const packet = signedServiceCommand(this.config, capability, payload, commandId);
     const response = await this.send(this.config.endpoint + '/api/action', {
       method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),headers:{'content-type':'application/json'},
@@ -77,7 +78,41 @@ export class InstalledMissionControlClient {
     if(acknowledgment.connectionId!==this.config.connectionId)throw Error('MISSIONCONTROL_CONTROL_DENIED');
     return this.command('acknowledgeControl','enterprise.acknowledgePermitControl',acknowledgment,commandId);
   }
+  /** Read-only, informational view of MissionControl's permit/Mission/WorkOrder state. Grants no authority and is not signed. */
+  async readStatus(permitId:string,commandId:string=randomUUID()):Promise<PermitStatus> {
+    const value=permitStatusSchema.parse(await this.command('readStatus','enterprise.readPermitStatus',{
+      schema:'mc-permit-status-read/v1',connectionId:this.config.connectionId,permitId,
+    },commandId));
+    if(value.permitId!==permitId||Math.abs(Date.now()-value.observedAt)>60000)throw Error('MISSIONCONTROL_RESPONSE_BINDING');
+    return value;
+  }
+  /** Reduces authority only. Retries must reuse the same `correlationId`; MissionControl correlates by it, not by commandId. */
+  async requestCancel(permitId:string,correlationId:string,reason:CancelReason,commandId:string=randomUUID()):Promise<PermitCancel> {
+    if(!/^[A-Za-z0-9._:-]{1,160}$/.test(correlationId)||!CANCEL_REASONS.includes(reason))throw Error('MISSIONCONTROL_CONTROL_DENIED');
+    const value=permitCancelSchema.parse(await this.command('requestCancel','enterprise.requestPermitCancel',{
+      schema:'mc-permit-cancel-request/v1',connectionId:this.config.connectionId,permitId,correlationId,reason,
+    },commandId));
+    if(value.permitId!==permitId||value.correlationId!==correlationId)throw Error('MISSIONCONTROL_RESPONSE_BINDING');
+    return value;
+  }
 }
+
+const text200=z.string().min(1).max(200);
+/** Exact shape of convex/sofieExecutionPermitState.ts `readStatus` (mc-permit-status/v1). Informational and unsigned. */
+export const permitStatusSchema=z.object({schema:z.literal('mc-permit-status/v1'),permitId:text200,permitSha256:z.string().max(200),missionId:text200,planId:text200,
+  workOrderId:text200,workOrderRevisionId:text200,work:z.record(z.string(),z.unknown()),status:z.enum(['OWNER_APPROVED','EXPIRED','REVOKED','NEW_ADMISSIONS_DENIED']),
+  mission:z.object({state:z.string().nullable(),planCurrent:z.boolean()}).strict(),workOrder:z.object({state:z.string().nullable(),revisionCurrent:z.boolean()}).strict(),
+  admissions:z.object({commandIds:z.array(z.string().max(200)).max(100),truncated:z.boolean()}).strict(),
+  control:z.object({sequence:z.number().int().positive(),operation:z.enum(['revoke','disable_new']),reason:z.string().max(200),requestedAt:z.number(),
+    authority:z.string().max(100),cleanup:z.string().max(100)}).strict().nullable(),observedAt:z.number(),executionAuthority:z.literal('NONE')}).strict();
+export type PermitStatus=z.infer<typeof permitStatusSchema>;
+/** Exact shape of `requestCancel` (mc-permit-cancel/v1). */
+export const permitCancelSchema=z.object({schema:z.literal('mc-permit-cancel/v1'),permitId:text200,correlationId:text200,replay:z.boolean(),admission:z.literal('DENIED_NEW_PERMITS'),
+  control:z.object({sequence:z.number().int().positive(),operation:z.enum(['revoke','disable_new'])}).strict().nullable(),authority:z.string().max(100),cleanup:z.string().max(100),
+  mission:z.literal('UNCHANGED'),workOrder:z.literal('UNCHANGED'),accounting:z.literal('UNCHANGED'),executionAuthority:z.literal('NONE')}).strict();
+export type PermitCancel=z.infer<typeof permitCancelSchema>;
+export const CANCEL_REASONS=['OWNER_CANCELED_WORK','WORK_ABANDONED'] as const;
+export type CancelReason=typeof CANCEL_REASONS[number];
 
 export interface CapabilityPairIssuer {
   /** Issue using existing canonical MyEve policy admission and Relay lease checks. */
