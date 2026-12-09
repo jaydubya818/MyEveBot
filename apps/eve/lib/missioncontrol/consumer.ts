@@ -76,9 +76,9 @@ export function validateResponse(config:EnterpriseConfig,input:EnterpriseInput,v
   return {...envelope,response:envelope.response as Record<string,unknown>};
 }
 /** No automatic retry: uncertain writes remain in the canonical Action Gateway recovery path. */
-export async function sendEnterpriseCommand(config:EnterpriseConfig,input:EnterpriseInput,signal?:AbortSignal) {
+export async function sendEnterpriseCommand(config:EnterpriseConfig,input:EnterpriseInput,signal?:AbortSignal,send:typeof fetch=fetch) {
   const packet=signedCommand(config,input);
-  const response=await fetch(config.endpoint+'/api/action',{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(20000),...(signal?[signal]:[])]),
+  const response=await send(config.endpoint+'/api/action',{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(20000),...(signal?[signal]:[])]),
     headers:{'Content-Type':'application/json'},body:JSON.stringify({path:'sofieEnterprise:command',args:[packet],format:'convex_encoded_json'})});
   if(!response.ok || !response.body)throw Error('ENTERPRISE_RESPONSE_UNAVAILABLE');
   const reader=response.body.getReader();let size=0;const chunks:Uint8Array[]=[];
