@@ -4969,7 +4969,7 @@
     "lib/qualification/hosted-mac-build.ts": {
       "classification": "ENFORCED",
       "reason": "Hosted MyApps port: hosted never builds; records the expected build binding derived from its own retained stage-3 admission, accepts the Mac upload only for that request (lock pin, inventory limits, per-file sha256), re-retains the bytes from the private store and verifies the Mac-signed claim against the expected binding and the PINNED public issuer before VERIFIED and again in retainBuild; observe re-derives the artifact from the hosted private preview handler and checks the verdict binds this candidate/project/source. Evidence: hosted-journey.integration.test.ts. Read-only polling waits on the same admitted Mac build and exact verified preview. Both waits are bounded, with no extra execution request. Self-reviewed 2026-12-05, integration-owner approval pending for final source: Owner review 6204526122 timing correction: HostedMacMyAppsPort waits within the fixed unpaid MAC_BUILD_WINDOW_MS after the execution deadline instead of truncating packaging at the paid execution deadline. Exact Factory-issuance and completion bounds remain independently enforced by Mac job and v2 verification; no dispatch, permit or paid window is extended. Evidence: hosted-journey.integration.test.ts deliberately finishes packaging after its Factory deadline through mailbox/build/private-preview paths (synthetic providers, not hosted proof).",
-      "sha256": "2192e346d6362907755b961bc1a433c3f419c71945395a5a4a750f8dfa8bfbe3"
+      "sha256": "7aab506675faf9924ec407f26e2e2a41b69b8c198f75eb2acea56b164f3ff997"
     },
     "lib/qualification/hosted-mac-worker.ts": {
       "classification": "INTERNAL",

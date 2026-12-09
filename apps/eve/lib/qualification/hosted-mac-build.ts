@@ -144,7 +144,12 @@ async function retainSubmitted(profile: HostedProfile, blob: PreviewBlobStore, r
     return bytes;
   };
   let candidate: StaticArtifactCandidate;
-  try { candidate = await StaticArtifactCandidate.retain(submission.inventory, pins, load); } catch { return refuse("QDEV_HOSTED_BUILD_INCOMPLETE"); }
+  try { candidate = await StaticArtifactCandidate.retain(submission.inventory, pins, load); } catch (error) {
+    // Diagnostics only (server log, fixed codes and counts, no bytes or paths): which retain check became the generic incomplete refusal.
+    const files = inventoryFiles(submission.inventory);
+    console.error("[qdev-hosted-build] retain failed:", String((error as { message?: unknown })?.message ?? error).replace(/[^A-Za-z0-9_ :.-]/g, " ").slice(0, 80), "files", files.length, "bytes", files.reduce((n, f) => n + (Number.isSafeInteger(f.bytes) ? f.bytes : 0), 0));
+    return refuse("QDEV_HOSTED_BUILD_INCOMPLETE");
+  }
   try { verifyStaticBuildClaim(submission.claim, candidate, row.request.binding, profile.build.issuer, now); } catch { return refuse("QDEV_HOSTED_BUILD_CLAIM_REJECTED", 422); }
   if (bareSha256(candidate.artifactDigest) !== artifactSha256) return refuse("QDEV_HOSTED_BUILD_CLAIM_REJECTED", 422);
   return { inventory: submission.inventory, pins, candidate };
