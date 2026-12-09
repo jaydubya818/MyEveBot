@@ -4664,7 +4664,7 @@
     "lib/qualification/journal.ts": {
       "classification": "INTERNAL",
       "reason": "Orchestration journal for qdev-20261029-01 restart recovery: append-only, non-financial, lives in the app database. The qdev_* ledger stays the only accounting authority; the journal only prevents re-sending after a restart. Independent source review PENDING. Adds the durable DELIVERY_ACCEPTED event (the confirmed-delivery fact an improvement baseline is bound to).",
-      "sha256": "c013dde16375d9853a71662fae4a707e556c6d74fa5346c9b3c9e55f48980be3"
+      "sha256": "9d8f05e8473152d15ccd802c69148c08cc483ecaaad2d3ae446ae48d07e74d13"
     },
     "lib/qualification/relay-tools.ts": {
       "classification": "ENFORCED",
@@ -4724,7 +4724,7 @@
     "lib/qualification/root.ts": {
       "classification": "ENFORCED",
       "reason": "Authenticated root composition for the qdev journey: the only caller of wireJourneyEnvironment outside tests. Disabled unless the host switch is on and the host returns a complete trusted configuration; requires the human owner the configuration was issued for (never a guest, delegated role, subagent or model-supplied owner); builds and charges nothing before those checks; the host-owned plan is the only plan. Spend authority remains solely the qdev ledger gate. Best-effort, deduplicated durable HALTED journal fact on a presented halt so read-only progress survives restarts; a journal failure never changes the halt. Private beta 20261103 (owner-local, NOT independently reviewed): owner-request host config: requires {request, planSha256}, re-derives through the host (which builds nothing on a digest mismatch) and refuses QDEV_ROOT_REQUEST_MISMATCH/_REQUIRED/_UNEXPECTED/_INVALID; frozen installations refuse any argument. Private beta 20261104 (owner-local, NOT independently reviewed): OWNER_SUBSCRIPTION_LOCAL operations-only readback accepted only under the pinned mode (never a WorkSpend, null money, never $0); LiveFactoryPort settles an unmetered run only after recording its operation units in the separately pinned owner-local subscription-usage.sql table (fences otherwise); Sofie reports usage in operations; owner-local planning may run inside the stage-1 Factory run (no MyEve model credential); owner-local delivery link may be the loopback preview. Evidence: factory-live-adapter.subscription.test.ts, subscription-usage.test.ts. Reviewed owner-local successor: exact final delivery completion and bounded readback integration; existing identity/authorization/UNKNOWN boundaries retained. Bounded diagnostic details accompany the stable root refusal. They confer no permission or spend authority. P0 chat routing 20261117 (claude/p0-chat-routing-20261117; fresh-context adversarial review of the first cut applied, NOT independently re-reviewed after its fixes): Type only: optional QdevConversation.route(ownerText). No behaviour change in the root.",
-      "sha256": "2d06ae33d43d2d27386cb4e425ca70c3ab9ea57ab395a794a4e24ece7c97493e"
+      "sha256": "c4963fb3cb35f775efd637a45b6ff45f1e444eef172a0c39a11413f1bb0c6dd8"
     },
     "lib/qualification/ingress.ts": {
       "classification": "ENFORCED",

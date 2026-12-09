@@ -7,6 +7,12 @@ import { wireJourneyEnvironment, type WiringConfig } from "./wiring.ts";
 import type { JourneyJournal } from "./journal.ts";
 import type { RelayDeveloperTools } from "./relay-tools.ts";
 
+/** Operator-only attribution kept in the immutable journal beside the owner-safe code (never shown in chat): printable text, URLs and long tokens removed, 200 chars. */
+function haltDetailForJournal(value: unknown): string | undefined {
+  const text = String(value ?? "").replace(/[^\x20-\x7e]/g, " ").replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>").replace(/[A-Za-z0-9+\/_=-]{32,}/g, "<tok>").trim().slice(0, 200);
+  return text || undefined;
+}
+
 /**
  * Authenticated root composition for the qdev journey. This is the single place the real adapters
  * (Relay tools, Deep Agent adapter, Factory port, verifier port, MyApps port) are composed into the
@@ -127,7 +133,7 @@ export class QualificationRoot {
             if (code.startsWith("QDEV_HALTED")) console.error(`[qdev] stage ${error.stage} halted: ${String(error.code).replace(/[^\x20-\x7e]/g, " ").slice(0, 400)}`);
             // One fact per halt: a repeat of the same halt with no accepted or settled progress since is not appended again.
             const progress = events.findLastIndex(e => e.kind === "STAGE_ACCEPTED" || e.kind === "OP_SETTLED" || e.kind === "DELIVERY_ACCEPTED");
-            if (!events.some((e, index) => index > progress && e.kind === "HALTED" && e.stage === error.stage && e.code === code)) await config.journal.append({ kind: "HALTED", stage: error.stage, code });
+            if (!events.some((e, index) => index > progress && e.kind === "HALTED" && e.stage === error.stage && e.code === code)) await config.journal.append({ kind: "HALTED", stage: error.stage, code, ...(haltDetailForJournal(error.code) ? { detail: haltDetailForJournal(error.code) } : {}) });
           } catch { /* retained evidence is unchanged */ }
           return presentJourney(error, config.ports.factory.subscriptionUsage?.() ?? null);
         }

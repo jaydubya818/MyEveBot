@@ -17,7 +17,7 @@ export type JournalEvent =
   | { kind: "AGENT_EXECUTION"; stage: number; requestId: string; workOrderId: string; runId: string }
   /** Durable fact that the independently verified candidate was observed delivered by MyApps (written once, after the delivery acceptance). */
   | { kind: "DELIVERY_ACCEPTED"; stage: 4; digest: string; verdictSha256: string }
-  | { kind: "HALTED"; stage: number; code: string };
+  | { kind: "HALTED"; stage: number; code: string; detail?: string };
 
 export interface JourneyJournal {
   append(event: JournalEvent): Promise<void>;
