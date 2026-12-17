@@ -13,9 +13,9 @@ const lanes: WorkLane[] = ["Needs You", "Working", "Monitoring", "Completed", "W
  * its link gets an accessible name that includes them. Unique titles keep the
  * title as the accessible name. No result text is shown: the inbox does not say
  * whether a retained result belongs to the current Work version. */
-export function WorkList({ items }: { items: WorkInboxView["works"] }) {
-  const duplicates = duplicateTitleIds(items);
-  const references = uniqueWorkReferences(items.filter(work => duplicates.has(work.id)).map(work => work.id));
+export function WorkList({ items, page = items }: { items: WorkInboxView["works"]; page?: WorkInboxView["works"] }) {
+  const duplicates = duplicateTitleIds(page);
+  const references = uniqueWorkReferences(page.filter(work => duplicates.has(work.id)).map(work => work.id));
   return <ul className="owner-list">{items.map(work => {
     const duplicate = duplicates.has(work.id);
     const context = duplicate ? workRowContext(work, references.get(work.id) ?? work.id) : null;
@@ -37,7 +37,7 @@ export function WorkLaneScope({ lane }: { lane: WorkLane | "Active" }) {
 }
 
 /** Freshness of the shown Work. The time is when this browser received it. */
-export function InboxFreshness({ viewState, receivedAt, formatTime = value => new Date(value).toLocaleTimeString() }: { viewState: ReturnType<typeof inboxViewState>; receivedAt: number | null; formatTime?: (value: number) => string }) {
+export function InboxFreshness({ viewState, receivedAt, formatTime = value => new Date(value).toLocaleString() }: { viewState: ReturnType<typeof inboxViewState>; receivedAt: number | null; formatTime?: (value: number) => string }) {
   const text = inboxFreshnessText(viewState, receivedAt === null ? null : formatTime(receivedAt));
   if (!text) return null;
   return viewState === "stale"
@@ -67,6 +67,16 @@ export function WorkInbox({ overview = false }: { overview?: boolean }) {
         const response = await fetch(`/api/work-inbox?offset=${offset}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(INBOX_REFRESH_TIMEOUT_MS)]) });
         if (!response.ok) { if (!controller.signal.aborted) setRefresh(previous => nextInboxRefresh(previous, { ok: false, status: response.status })); return; }
         const next: WorkInboxView = await response.json();
+        if (!Array.isArray(next?.works) || next.offset !== offset ||
+            !Number.isSafeInteger(next.unavailableWorks) || next.unavailableWorks < 0 ||
+            !(next.nextOffset === null || (Number.isSafeInteger(next.nextOffset) && next.nextOffset > offset)) ||
+            !lanes.every(key => Number.isSafeInteger(next.counts?.[key]) && next.counts[key] >= 0) ||
+            !next.works.every(work => typeof work?.id === "string" && work.id.trim() &&
+              typeof work.title === "string" && lanes.includes(work.lane) &&
+              typeof work.display?.status === "string" && typeof work.display.summary === "string" &&
+              (work.agentName == null || typeof work.agentName === "string"))) {
+          throw new Error("Invalid Work page");
+        }
         if (!controller.signal.aborted) { setRefresh(previous => nextInboxRefresh(previous, { ok: true, data: next })); setUpdatedAt(Date.now()); }
       } catch { if (!controller.signal.aborted) setRefresh(previous => nextInboxRefresh(previous, { ok: false })); }
       finally { busy = false; }
@@ -78,7 +88,7 @@ export function WorkInbox({ overview = false }: { overview?: boolean }) {
     document.addEventListener("visibilitychange", refresh);
     return () => { controller.abort(); clearInterval(timer); window.removeEventListener("online", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [offset, revision]);
-  const workList = (items: WorkInboxView["works"]) => <WorkList items={items}/>;
+  const workList = (items: WorkInboxView["works"]) => <WorkList items={items} page={data?.works}/>;
   const viewState = inboxViewState(refresh);
   const sections = [
     { title: "Work needs your attention", works: data?.works.filter(w => w.lane === "Needs You") ?? [] },
@@ -95,7 +105,7 @@ export function WorkInbox({ overview = false }: { overview?: boolean }) {
         <div className="owner-actions" role="group" aria-label="Filter Work by state">{(["Active", "Needs You", "Ready", "Completed", "Stopped"] as const).map(value => <button key={value} type="button" aria-pressed={lane === value} onClick={() => setLane(value)}>{value === "Ready" ? "Results" : value} ({value === "Active" ? data.counts.Working + data.counts.Monitoring + data.counts.Waiting : data.counts[value]})</button>)}</div>
         <WorkLaneScope lane={lane}/>
         {workList(data.works.filter(w => lane === "Active" ? ["Working", "Monitoring", "Waiting"].includes(w.lane) : w.lane === lane))}
-        {!data.works.some(w => lane === "Active" ? ["Working", "Monitoring", "Waiting"].includes(w.lane) : w.lane === lane) && <Empty title="No Work here yet">Ask Sofie to get something done. You can follow its progress here. <Link href="/chat">Ask Sofie →</Link></Empty>}
+        {!data.works.some(w => lane === "Active" ? ["Working", "Monitoring", "Waiting"].includes(w.lane) : w.lane === lane) && <Empty title="No matching Work on this page">Try another filter or check another page.</Empty>}
       </>}
       {!overview && <nav className="owner-actions" aria-label="Work pages">{offset > 0 && <button onClick={() => { setData(null); setOffset(Math.max(0, offset - 20)); }}>Newer Work</button>}{data.nextOffset !== null && <button onClick={() => { setData(null); setOffset(data.nextOffset!); }}>Older Work</button>}</nav>}
     </>}

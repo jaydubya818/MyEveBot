@@ -17,7 +17,7 @@ import { DECISIONS_EMPTY_TITLE, DECISIONS_SCOPE_NOTE, WORK_NEEDS_YOU_HREF } from
  * that nothing needs the owner; other Work attention is under Work → Needs You. */
 export function DecisionsEmpty({ history }: { history: boolean }) {
   if (history) return <Empty title="No past decisions">Resolved decisions stay here for reference.</Empty>;
-  return <Empty title={DECISIONS_EMPTY_TITLE}><p data-needs-you-scope="decisions">{DECISIONS_SCOPE_NOTE}</p><p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p></Empty>;
+  return <Empty title={DECISIONS_EMPTY_TITLE}><p data-needs-you-scope="decisions">{DECISIONS_SCOPE_NOTE}</p><p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p><p><Link href="/work?state=Ready">Review ready results →</Link></p></Empty>;
 }
 
 type RecordedDecision = { itemId: string; prompt: string; answer: string; status: string; at: string; approvalId: string | null };

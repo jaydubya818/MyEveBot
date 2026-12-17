@@ -408,7 +408,7 @@ export function IntegratedExperience({
               Work revision {r.proof.workVersion} · Criteria revision{" "}
               {r.proof.criteriaVersion}
             </p>
-            {r.journeyAccounting && <CostCoverageNotice cost={r.journeyAccounting}/>}
+            <CostCoverageNotice cost={r.journeyAccounting}/>
             <details>
               <summary>Proof of Work</summary>
               {r.journeyAccounting && <p data-cost-coverage={r.journeyAccounting.coverage}>{journeyCostText(r.journeyAccounting)}</p>}
@@ -734,7 +734,7 @@ export function IntegratedExperience({
               ) : (
                 <Empty title={DECISIONS_EMPTY_TITLE}>
                   <p data-needs-you-scope="decisions">{DECISIONS_SCOPE_NOTE}</p>
-                  <p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p>
+                  <p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p><p><Link href="/work?state=Ready">Review ready results →</Link></p>
                 </Empty>
               ))}
             {view === "needs-you" && inboxCursor && (

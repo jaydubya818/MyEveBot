@@ -64,3 +64,11 @@ describe("Work inbox rows (v2, presentation only)", () => {
     expect(html).not.toContain("Received by this browser");
   });
 });
+
+it("keeps matching references across Today sections and filters on one page", () => {
+  const page = rows([row(1), row(2, { lane: "Ready" })]);
+  const together = renderToStaticMarkup(<WorkList items={page}/>);
+  const separate = page.map(item => renderToStaticMarkup(<WorkList items={[item]} page={page}/>)).join("");
+  expect(attr(separate, "data-work-ref")).toHaveLength(2);
+  expect(attr(separate, "data-work-ref")).toEqual(attr(together, "data-work-ref"));
+});

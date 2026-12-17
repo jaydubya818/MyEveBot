@@ -14,7 +14,11 @@ export function costCoverageDisclosure(cost: JourneyAccounting): { title: string
   return { complete: false, title: "Model ledger coverage: not yet settled", body: `Some model charges are reserved or not yet settled, so the amounts in Proof may change.${incomplete}${unknown} ${EXCLUDED}` };
 }
 
-export function CostCoverageNotice({ cost }: { cost: JourneyAccounting }) {
+export function CostCoverageNotice({ cost }: { cost?: JourneyAccounting | null }) {
+  if (!cost) return <div className="owner-notice" role="note" data-cost-coverage="MISSING">
+    <h3>Model costs unavailable</h3>
+    <p>This view has no accounting record for this journey. The total cost is unknown.</p>
+  </div>;
   const disclosure = costCoverageDisclosure(cost);
   return <div className={disclosure.complete ? "owner-muted" : "owner-notice"} role="note" data-cost-coverage={cost.coverage}>
     <h3>{disclosure.title}</h3>

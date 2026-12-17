@@ -46,3 +46,9 @@ describe("journey cost coverage disclosure (v2)", () => {
     expect(text).toContain("$0.000000 settled");
   });
 });
+
+it("distinguishes missing accounting from a zero total", () => {
+  const html = renderToStaticMarkup(<CostCoverageNotice/>);
+  expect(html).toContain('data-cost-coverage="MISSING"');
+  expect(html).toContain("total cost is unknown");
+});
