@@ -9,6 +9,8 @@ import {
 } from "react";
 import Link from "next/link";
 import { journeyCostText, type JourneyAccounting } from "@/lib/digital-worker/model-accounting";
+import { CostCoverageNotice } from "./cost-coverage";
+import { DECISIONS_EMPTY_TITLE, DECISIONS_SCOPE_NOTE, WORK_NEEDS_YOU_HREF } from "./work-inbox-model";
 import { ownerRequest, OwnerRequestError } from "./data";
 import { Card, Empty, State, date } from "./primitives";
 import type { GoalWorkQueries } from "@/lib/goal-work/projections";
@@ -406,9 +408,10 @@ export function IntegratedExperience({
               Work revision {r.proof.workVersion} · Criteria revision{" "}
               {r.proof.criteriaVersion}
             </p>
+            <CostCoverageNotice cost={r.journeyAccounting}/>
             <details>
               <summary>Proof of Work</summary>
-              {r.journeyAccounting && <p>{journeyCostText(r.journeyAccounting)}</p>}
+              {r.journeyAccounting && <p data-cost-coverage={r.journeyAccounting.coverage}>{journeyCostText(r.journeyAccounting)}</p>}
               {publication ? <section aria-label="Publication readback">
                 <p>GitHub CI: {publication.ci.status} · Independent review: {publication.review.status}.</p>
                 <p>{publication.review.summary}</p>
@@ -493,7 +496,7 @@ export function IntegratedExperience({
     );
   }
   return (
-    <ProductShell title={titles[view]} description={view === "today" ? "A little clarity for your day." : view === "work" ? "What Sofie is doing, and what happened." : view === "needs-you" ? "Decisions that need your judgment." : view === "activity" ? ACTIVITY_PAGE_DESCRIPTION : "Your work, in context."}>
+    <ProductShell title={titles[view]} description={view === "today" ? "A little clarity for your day." : view === "work" ? "What Sofie is doing, and what happened." : view === "needs-you" ? "Decisions and approvals that need your judgment." : view === "activity" ? ACTIVITY_PAGE_DESCRIPTION : "Your work, in context."}>
         {loading && <p role="status">Checking your current state…</p>}
         {!!errors.length && (
           <div className="owner-notice" role="alert">
@@ -729,8 +732,9 @@ export function IntegratedExperience({
                   </Card>
                 ))
               ) : (
-                <Empty title="You’re all caught up">
-                  Sofie will bring decisions here when she needs you.
+                <Empty title={DECISIONS_EMPTY_TITLE}>
+                  <p data-needs-you-scope="decisions">{DECISIONS_SCOPE_NOTE}</p>
+                  <p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p><p><Link href="/work?state=Ready">Review ready results →</Link></p>
                 </Empty>
               ))}
             {view === "needs-you" && inboxCursor && (
