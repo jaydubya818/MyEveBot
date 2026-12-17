@@ -11,6 +11,14 @@ import { pendingApprovals } from "./projection";
 import { Empty, date } from "./primitives";
 import { ProductShell, ResourceState } from "./product-shell";
 import { useProductResource } from "./resource";
+import { DECISIONS_EMPTY_TITLE, DECISIONS_SCOPE_NOTE, WORK_NEEDS_YOU_HREF } from "./work-inbox-model";
+
+/** Empty Needs You decisions. States what this page shows instead of claiming
+ * that nothing needs the owner; other Work attention is under Work → Needs You. */
+export function DecisionsEmpty({ history }: { history: boolean }) {
+  if (history) return <Empty title="No past decisions">Resolved decisions stay here for reference.</Empty>;
+  return <Empty title={DECISIONS_EMPTY_TITLE}><p data-needs-you-scope="decisions">{DECISIONS_SCOPE_NOTE}</p><p><Link href={WORK_NEEDS_YOU_HREF}>Check Work that needs your attention →</Link></p></Empty>;
+}
 
 type RecordedDecision = { itemId: string; prompt: string; answer: string; status: string; at: string; approvalId: string | null };
 type DecisionPage = InboxPage & { decisions: RecordedDecision[] };
@@ -28,7 +36,7 @@ export function NeedsYou({ workId, allowedCapabilities }: { workId?: string; all
   const approvalRows = (approvals.data?.approvals ?? []).filter(item => (!workId || boundApprovals.has(item.id)) && (history ? !active.has(item.id) : active.has(item.id) && permitted(item)));
   function refresh() { inbox.refresh(); approvals.refresh(); }
   function saved() { setNotice("Your decision is saved. Sofie will check the current Work before continuing."); refresh(); }
-  return <ProductShell title="Needs You" description="Decisions that need your judgment.">
+  return <ProductShell title="Needs You" description="Decisions and approvals that need your judgment.">
     {workId && <p><Link href="/needs-you">All decisions</Link></p>}
     <div className="owner-actions" role="group" aria-label="Decision history">
       <button aria-pressed={!history} onClick={() => { setHistory(false); setCursor(null); setNotice(""); }}>Needs You</button>
@@ -38,7 +46,7 @@ export function NeedsYou({ workId, allowedCapabilities }: { workId?: string; all
     <ResourceState {...inbox}/><ResourceState {...approvals}/>
     {choiceItems.map(item => <AttentionDecisionCard key={`${item.id}:${item.revision}`} item={item} history={history} recorded={inbox.data?.decisions?.find(decision => decision.itemId === item.id)} onDecision={saved} onRefresh={refresh}/>)}
     {approvalRows.map(item => <DecisionCard key={`${item.id}:${item.status}`} item={item} preview={false} onDecision={saved}/>)}
-    {!inbox.loading && !approvals.loading && !inbox.error && !approvals.error && !choiceItems.length && !approvalRows.length && <Empty title={history ? "No past decisions" : "You’re all caught up"}>{history ? "Resolved decisions stay here for reference." : "Sofie will bring decisions here when she needs you."}</Empty>}
+    {!inbox.loading && !approvals.loading && !inbox.error && !approvals.error && !choiceItems.length && !approvalRows.length && <DecisionsEmpty history={history}/>}
     <nav className="owner-actions" aria-label="Decision pages">
       {cursor && <button onClick={() => setCursor(null)}>Newest decisions</button>}
       {inbox.data?.nextCursor && <button onClick={() => setCursor(inbox.data!.nextCursor)}>More decisions</button>}
